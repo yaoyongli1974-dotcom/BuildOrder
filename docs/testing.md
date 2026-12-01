@@ -13,6 +13,15 @@ pytest -q
 校验 → 复制/移动 → 导出 XLSX/PDF → 附件上传下载 → 审计日志。测试使用独立的
 `test_zhuxu.db`，不会碰生产数据；全程走真实 API 与真实数据库/文件/PDF。
 
+其他测试：
+- `test_security.py`：认证、项目隔离与角色、模板校验/版本、输入与文件安全、审计脱敏（5 例）。
+- `test_pdf_pagination.py`：70 行超长中文、多页、横向 A4、重复表头、长文本换行（1 例）。
+- `test_auth_hardening.py`：刷新令牌轮换与重放撤销全部会话、生产首管理员令牌三态、上传流式限额（4 例）。
+- `test_postgres_concurrency.py`：真实 PostgreSQL 下两线程并发保存，断言恰好一个 200、一个 409，
+  版本号不重复（1 例；SQLite 下跳过）。
+
+结果基线：SQLite **11 passed, 1 skipped**；PostgreSQL 16 **12 passed**。
+
 ## 2. 模板校验
 
 ```bash
@@ -55,13 +64,21 @@ npm run build
 
 ## 5. CI
 
-`.github/workflows/ci.yml` 包含三个独立 job：
+`.github/workflows/ci.yml` 包含 8 个 job，`release-gate` 汇总全部结果：
 
 | job | 内容 |
 | --- | --- |
-| `backend` | Python 3.13，安装 `backend/requirements.txt`，`pytest -q` |
-| `templates` | 运行 `scripts/validate_templates.py`，覆盖全部 starter 模板 |
-| `frontend` | Node 20，`npm ci` 后执行 `typecheck`、`test`、`build` |
+| `backend-sqlite` | SQLite 全量 pytest（开发兼容路径） |
+| `backend-postgres` | 真实 PostgreSQL 16：全新迁移、`alembic check`、全量 pytest（含并发锁）、降级/再升级 |
+| `migration-sqlite` | SQLite 上 upgrade → downgrade → upgrade → check |
+| `templates` | 15 张 starter 模板 Schema 与合规校验 |
+| `frontend` | Node 20：`npm ci` → typecheck → test → build |
+| `security` | pip-audit、bandit、npm audit（high/critical）、gitleaks |
+| `docker-compose` | 真实构建并启动 Compose，健康检查、首管理员初始化、模板导入、写入资料/附件、Nginx 代理下载附件、非 root 与数据卷检查、重启 backend/db 后数据持久化 |
+| `release-gate` | 任一关键 job 非 success 即失败，作为分支保护必需检查 |
+
+Docker 冒烟使用 `scripts/ci_smoke.py`（bootstrap/seed/verify）与 `scripts/import_templates.py`，
+不使用 Mock；失败时自动输出容器日志。
 
 ## 6. 手工验收清单（MVP）
 

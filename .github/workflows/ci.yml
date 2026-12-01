@@ -58,17 +58,15 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - name: 安装依赖
         run: pip install -r requirements.txt
-      - name: 全新迁移 + 迁移检查
+      - name: 全新迁移 + 降级/再升级回归
         run: |
+          alembic upgrade head
+          alembic check
+          alembic downgrade base
           alembic upgrade head
           alembic check
       - name: pytest（含 PostgreSQL 并发锁用例）
         run: python -m pytest -q
-      - name: 迁移降级/再升级回归
-        run: |
-          alembic downgrade base
-          alembic upgrade head
-          alembic check
 
   migration-sqlite:
     name: Alembic 迁移往返（SQLite）

@@ -10,7 +10,8 @@ RUN npm run build
 
 FROM nginxinc/nginx-unprivileged:1.27-alpine
 
-COPY --from=build /app/dist /usr/share/nginx/html
+COPY --from=build --chown=101:101 /app/dist/ /usr/share/nginx/html/
+RUN ls -la /usr/share/nginx/html && test -f /usr/share/nginx/html/index.html
 COPY deployment/nginx/nginx.conf /etc/nginx/conf.d/default.conf
 
 EXPOSE 8080
