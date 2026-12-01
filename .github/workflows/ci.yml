@@ -229,9 +229,16 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - name: 安装 PostgreSQL 16 客户端与后端依赖
         run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update
           sudo apt-get install -y postgresql-client-16
           psql --version
+          pg_dump --version
           pip install -r backend/requirements-dev.txt
       - name: 备份 → 独立库恢复 → 一致性校验 → 损坏备份拒绝
         run: |
