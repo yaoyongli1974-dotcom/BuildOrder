@@ -22,7 +22,7 @@ pytest -q
 - `test_v12_governance.py`：治理元数据筛选/私有隔离/生命周期/历史资料、公式计算与安全、规则分级/坐标定位/完成与导出阻断。
 - `test_layout_engine.py`：v1.1 表格引擎——starter 模板校验、`__layout` 往返、合并/拆分、XLSX/PDF 渲染。
 
-结果基线（v1.3，2026-12-01）：SQLite **68 passed, 2 skipped**；真实 PostgreSQL 16 由 CI 执行，本地未验证（NOT VERIFIED），不得以 SQLite 结果替代。
+结果基线（v1.3，2026-12-01）：SQLite **68 passed, 2 skipped**（本地）；真实 PostgreSQL 16 在 CI Run `46670526453` 为 **70 passed, 0 skipped**；不得以 SQLite 结果替代 PG。CI 11/11 Job success。
 
 ## 2. 模板校验
 
@@ -123,7 +123,7 @@ Docker 冒烟使用 `scripts/ci_smoke.py`（bootstrap/seed/verify）与 `scripts
 - `test_v13_s3_storage.py`：moto S3 上传/下载/删除、ContentType+sha256、404 与 403/网络错误分类；
 - `test_v13_observability.py`：日志脱敏、指标单一 TYPE/转义、`/health/deps` 依赖异常 503 与 stale 统计。
 
-本机结果：`68 passed, 2 skipped`（SQLite；PG 并发用例标注跳过）。真实 PostgreSQL 16 结果以 CI `backend-postgres` 为准，本地 NOT VERIFIED。
+本机结果：`68 passed, 2 skipped`（SQLite；PG 并发用例标注跳过）。真实 PostgreSQL 16 结果：CI `backend-postgres` Run `46670526453` 为 `70 passed, 0 skipped`，两个并发锁用例已真实执行。
 
 ### 前端
 
@@ -139,4 +139,4 @@ Docker 冒烟使用 `scripts/ci_smoke.py`（bootstrap/seed/verify）与 `scripts
 
 ### 备份恢复
 
-`bash scripts/drill_sqlite_restore.sh` 真实执行备份、篡改、恢复、SQLite integrity_check 与附件校验，输出 `SQLITE_RESTORE_DRILL=PASS`。PostgreSQL 恢复演练由 `scripts/drill_pg_restore.sh` 与 CI `backup-restore-postgres` 执行；本地无 PG16，NOT VERIFIED。
+`bash scripts/drill_sqlite_restore.sh` 真实执行备份、篡改、恢复、SQLite integrity_check 与附件校验，输出 `SQLITE_RESTORE_DRILL=PASS`。PostgreSQL 恢复演练由 `scripts/drill_pg_restore.sh` 与 CI `backup-restore-postgres` 执行：Run `46670526453` 输出 `PG_DRILL_OK`，7 表行数/MD5/孤儿/ Alembic 版本一致，损坏备份被拒绝。生产规模 RTO 未验证。
