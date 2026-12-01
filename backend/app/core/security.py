@@ -2,7 +2,8 @@ from datetime import datetime, timedelta, timezone
 from typing import Literal
 
 import bcrypt
-from jose import JWTError, jwt
+from jwt import PyJWTError as JWTError
+import jwt
 
 from app.core.config import settings
 

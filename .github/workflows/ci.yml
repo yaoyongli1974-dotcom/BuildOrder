@@ -28,7 +28,7 @@ jobs:
       - name: 安装依赖
         run: pip install -r requirements.txt
       - name: pytest
-        run: pytest -q
+        run: python -m pytest -q
 
   backend-postgres:
     name: 后端 pytest + Alembic（真实 PostgreSQL 16）
@@ -63,7 +63,7 @@ jobs:
           alembic upgrade head
           alembic check
       - name: pytest（含 PostgreSQL 并发锁用例）
-        run: pytest -q
+        run: python -m pytest -q
       - name: 迁移降级/再升级回归
         run: |
           alembic downgrade base
@@ -177,14 +177,14 @@ jobs:
             [ "$code" = "200" ] && break
             sleep 3
           done
-          [ "$code" = "200" ] || { docker compose -f deployment/docker-compose.yml logs; exit 1; }
+          [ "$code" = "200" ] || { docker compose -f deployment/docker-compose.yml --env-file .env logs; exit 1; }
           for i in $(seq 1 30); do
             fcode=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/healthz || true)
             [ "$fcode" = "200" ] && break
             sleep 2
           done
-          [ "$fcode" = "200" ] || { docker compose -f deployment/docker-compose.yml logs; exit 1; }
-          docker compose -f deployment/docker-compose.yml ps
+          [ "$fcode" = "200" ] || { docker compose -f deployment/docker-compose.yml --env-file .env logs; exit 1; }
+          docker compose -f deployment/docker-compose.yml --env-file .env ps
       - name: 初始化管理员、导入模板并写入业务数据
         run: |
           export BOOTSTRAP_ADMIN_TOKEN=ci_bootstrap_token_0123456789
@@ -205,22 +205,22 @@ jobs:
           test "$(head -c 5 /tmp/proxy-attachment.pdf)" = "%PDF-"
       - name: 非 root、数据卷与数据库记录
         run: |
-          test "$(docker compose -f deployment/docker-compose.yml exec -T backend id -u)" = "10001"
-          test "$(docker compose -f deployment/docker-compose.yml exec -T frontend id -u)" != "0"
-          test "$(docker compose -f deployment/docker-compose.yml exec -T backend sh -c 'find /app/backend/uploads -type f | wc -l')" -ge 1
-          count=$(docker compose -f deployment/docker-compose.yml exec -T db \
+          test "$(docker compose -f deployment/docker-compose.yml --env-file .env exec -T backend id -u)" = "10001"
+          test "$(docker compose -f deployment/docker-compose.yml --env-file .env exec -T frontend id -u)" != "0"
+          test "$(docker compose -f deployment/docker-compose.yml --env-file .env exec -T backend sh -c 'find /app/backend/uploads -type f | wc -l')" -ge 1
+          count=$(docker compose -f deployment/docker-compose.yml --env-file .env exec -T db \
             psql -U zhuxu -d zhuxu -tAc 'select count(*) from projects')
           test "$count" -ge 1
       - name: 重启 backend 与 db 后验证数据持久化
         run: |
-          docker compose -f deployment/docker-compose.yml restart backend
+          docker compose -f deployment/docker-compose.yml --env-file .env restart backend
           for i in $(seq 1 60); do
             code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/health || true)
             [ "$code" = "200" ] && break
             sleep 3
           done
           [ "$code" = "200" ]
-          docker compose -f deployment/docker-compose.yml restart db
+          docker compose -f deployment/docker-compose.yml --env-file .env restart db
           for i in $(seq 1 60); do
             code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/health || true)
             [ "$code" = "200" ] && break
@@ -230,10 +230,10 @@ jobs:
           python3 scripts/ci_smoke.py verify --base-url http://127.0.0.1:8000 --state /tmp/zhuxu-ci-state.json
       - name: 失败时输出容器日志
         if: failure()
-        run: docker compose -f deployment/docker-compose.yml logs --no-color --tail=300
+        run: docker compose -f deployment/docker-compose.yml --env-file .env logs --no-color --tail=300
       - name: 清理
         if: always()
-        run: docker compose -f deployment/docker-compose.yml down -v
+        run: docker compose -f deployment/docker-compose.yml --env-file .env down -v
 
   release-gate:
     name: release-gate
