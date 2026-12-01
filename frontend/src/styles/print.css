@@ -16,5 +16,6 @@
   .print-sheet h2 { font-size: 16pt !important; text-align: center; margin-bottom: 12px !important; }
   .print-sheet .print-info { display: grid !important; grid-template-columns: repeat(2, 1fr); gap: 4px 18px; margin-bottom: 10px; font-size: 10pt; }
   .print-sheet .print-signature { margin-top: 24px; text-align: right; font-size: 10pt; }
+  .print-sheet .print-footer { margin-top: 18px; text-align: center; font-size: 9pt; color: #333; }
   a[href]:after { content: '' !important; }
 }

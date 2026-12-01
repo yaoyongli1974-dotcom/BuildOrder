@@ -62,7 +62,8 @@ typecheck、test 与 build（见 `docs/testing.md`）。
 | --- | --- |
 | `backend/app/api/` | 路由：认证、项目、结构、模板、资料、导出、附件、审计 |
 | `backend/app/schemas/` | 请求/响应 Pydantic 模型 |
-| `backend/app/services/` | 业务：模板校验、资料版本、自动填充、存储、Excel/PDF 导出 |
+| `backend/app/services/` | 业务：模板校验、资料版本、自动填充、表格布局、存储、Excel/PDF 导出 |
+| `frontend/src/utils/tableOps.ts` | 前端表格结构纯函数：行列/合并/校验，与后端布局语义对齐 |
 | `backend/app/core/` | 配置、数据库会话、依赖、错误、审计、中间件、安全 |
 | `backend/tests/` | E2E 真实业务闭环测试 |
 | `templates/starter/` | 原创示例模板 JSON（导入数据源） |
@@ -83,6 +84,16 @@ typecheck、test 与 build（见 `docs/testing.md`）。
 - 业务异常统一用 `app.core.errors.err(status, code, message, details)`；
 - 所有写操作通过 `record_audit` 记录操作者、项目、摘要与 request_id；
 - 资料保存带乐观锁：版本不匹配返回 409 和服务器最新数据，前端必须重新加载，不得静默覆盖。
+
+## 表格布局约定
+
+- 模板基础布局在 `template_versions.table_layout`，资料级修改在 `document_data.data.__layout`；
+- 保存、模板发布、PDF/XLSX 导出统一调用 `table_layout_service.resolve_and_validate`，
+  不允许各入口自行解析布局；
+- `rowHeights` 是毫米，`colWidths` 是相对权重；前端转百分比、后端按总宽归一化；
+- 合并区域不得越界、重叠、跨重复表头边界，单块 ≤2000 格；行列上限 500×100；
+- 旧资料仅有 `data.__merges` 时必须继续可读：与模板合并冲突的旧项跳过，不拒绝保存；
+- 修改布局语义时，必须同时更新后端校验、`tableOps.ts`、PDF/XLSX 导出和回归测试。
 
 ## 安全提示
 

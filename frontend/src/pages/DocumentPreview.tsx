@@ -6,10 +6,11 @@ import { Link, useNavigate, useParams } from 'react-router-dom';
 import { documentsApi } from '../api/documents';
 import { exportsApi, preferences } from '../api/misc';
 import { downloadBlob, formatDate, normalizeCell } from '../utils/format';
+import { resolveLayout } from '../utils/tableOps';
 import { getErrorMessage } from '../api/client';
 import { ErrorState, LoadingState, PageHeader, StatusTag } from '../components';
 import { PrintSheet, SheetTable, applyPrintConfig, type NormalizedCell } from '../components/SheetTable';
-import type { CellValue, MergeRange } from '../types/api';
+import type { CellValue } from '../types/api';
 
 const { Text, Title } = Typography;
 
@@ -26,15 +27,15 @@ export function DocumentPreviewPage() {
   if (isError || !detail) return <ErrorState message="资料预览加载失败" onRetry={() => refetch()} />;
 
   const doc = detail.document;
-  const layout = detail.template.table_layout || { rows: 10, cols: 6, merges: [] };
+  const layout = resolveLayout(
+    detail.template.table_layout || { rows: 10, cols: 6, merges: [] },
+    detail.data || {},
+  );
   const cells: Record<string, NormalizedCell> = {};
   Object.entries(detail.cells || {}).forEach(([key, value]) => {
     cells[key] = normalizeCell(value as CellValue);
   });
-  const merges: MergeRange[] = [
-    ...(layout.merges || []),
-    ...((detail.data.__merges as MergeRange[] | undefined) || []),
-  ];
+  const merges = layout.merges;
   const fields = detail.template.field_schema?.fields || [];
 
   const doExport = async (type: 'pdf' | 'xlsx', preview = false) => {
@@ -58,7 +59,7 @@ export function DocumentPreviewPage() {
   };
 
   const doPrint = () => {
-    const cleanup = applyPrintConfig(detail.template.print_config);
+    const cleanup = applyPrintConfig(detail.template.print_config, layout);
     window.print();
     window.setTimeout(cleanup, 1000);
   };
@@ -204,6 +205,7 @@ export function DocumentPreviewPage() {
         projectInfo={detail.project_info || {}}
         fields={fields}
         data={detail.data || {}}
+        computed={detail.computed || {}}
         layout={layout}
         cells={cells}
         merges={merges}

@@ -178,14 +178,34 @@ export interface MergeRange {
   c2: number;
 }
 
+export type CellTypeKind = 'text' | 'date' | 'number' | 'signature' | 'select';
+
+export interface CellType {
+  type: CellTypeKind;
+  /** 仅 select 类型使用 */
+  options?: string[];
+}
+
 export interface TableLayout {
   rows: number;
   cols: number;
+  /** 列宽相对权重，前端按百分比、后端按总宽归一化 */
   colWidths?: number[];
+  /** 行高，单位毫米（mm），与后端 PDF 输出一致 */
   rowHeights?: number[];
   headerRows?: number;
   merges: MergeRange[];
   styles?: Record<string, CellStyle>;
+  /** 按 A1 坐标记录的单元格类型 */
+  cellTypes?: Record<string, CellType>;
+  /** 打印时是否重复表头，默认 true */
+  repeatHeader?: boolean;
+  /** 打印时是否显示页码，默认 true */
+  showPageNumbers?: boolean;
+  /** 打印时是否显示总页数，默认 true */
+  showTotalPages?: boolean;
+  /** 打印页脚文案 */
+  footer?: string;
 }
 
 export interface CellStyle {
@@ -195,6 +215,8 @@ export interface CellStyle {
   align?: 'left' | 'center' | 'right';
   valign?: 'top' | 'middle' | 'bottom';
   fontSize?: number;
+  /** 模板样式使用下划线命名，读取时与 fontSize 等价 */
+  font_size?: number;
   color?: string;
   background?: string;
   border?: boolean;

@@ -99,6 +99,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.13"
+      - run: python3 -m pip install "jsonschema>=4.20"
       - run: python3 scripts/validate_templates.py --dir templates/starter --schema templates/schemas/template.schema.json
 
   frontend:

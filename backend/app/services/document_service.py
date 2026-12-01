@@ -17,6 +17,7 @@ from app.schemas.document import (
     CategoryIn, CopyIn, DocumentCreate, DocumentSaveIn, MoveIn, ValidateOut, ValidationIssue,
 )
 from app.services.permission import check_project_writable
+from app.services.table_layout_service import rc_to_ref, ref_to_rc, resolve_and_validate, resolve_layout
 
 AUTOFILL_SOURCES = {
     "project.name": "name",
@@ -181,6 +182,10 @@ def save_document(db: Session, user, doc: Document, payload: DocumentSaveIn,
     ver = db.get(TemplateVersion, doc.template_version_id)
     node = db.get(StructureNode, doc.structure_node_id) if doc.structure_node_id else None
     computed = compute_autofill(project, node, ver)
+    # 资料级结构覆盖必须先通过布局校验，防止越界/重叠/非法类型进入历史版本
+    _layout, layout_errors = resolve_and_validate(ver.table_layout, payload.data)
+    if layout_errors:
+        err(422, "INVALID_LAYOUT", "表格布局校验失败", layout_errors)
     merged = dict(payload.data)
     for name, value in computed.items():
         merged[name] = value  # 自动填充字段以服务端项目信息为准
@@ -255,6 +260,73 @@ def validate_document(db: Session, doc: Document) -> ValidateOut:
                     issues.append(ValidationIssue(field=name, message="格式校验失败"))
             except re.error:
                 pass
+    # 表格级/行级/单元格级校验（v1.1 新增，旧模板无此配置时自动跳过）
+    table_rules = ver.validation_rules.get("table_rules") or {}
+    cells = (dd.cells if dd else {}) or {}
+    layout = resolve_layout(ver.table_layout, data)
+
+    def cell_text(ref: str) -> str:
+        raw = cells.get(ref, "")
+        if isinstance(raw, dict):
+            raw = raw.get("value", raw.get("text", ""))
+        return "" if raw is None else str(raw).strip()
+
+    for ref in table_rules.get("required_cells", []) or []:
+        ref = str(ref).upper()
+        if not cell_text(ref):
+            issues.append(ValidationIssue(field=ref, message=f"单元格 {ref} 为必填"))
+
+    for i, rule in enumerate(table_rules.get("cell_rules", []) or []):
+        if not isinstance(rule, dict):
+            continue
+        ref = str(rule.get("ref", "")).upper()
+        value = cell_text(ref)
+        if not ref or not value:
+            continue
+        ctype = rule.get("type")
+        message = rule.get("message") or f"单元格 {ref} 格式校验失败"
+        if ctype == "number":
+            try:
+                num = float(value)
+                if rule.get("min") is not None and num < float(rule["min"]):
+                    issues.append(ValidationIssue(field=ref, message=message))
+                if rule.get("max") is not None and num > float(rule["max"]):
+                    issues.append(ValidationIssue(field=ref, message=message))
+            except (TypeError, ValueError):
+                issues.append(ValidationIssue(field=ref, message=message))
+        elif ctype == "date":
+            try:
+                datetime.strptime(value, "%Y-%m-%d")
+            except ValueError:
+                issues.append(ValidationIssue(field=ref, message=message))
+        if rule.get("pattern"):
+            try:
+                if not re.match(str(rule["pattern"]), value):
+                    issues.append(ValidationIssue(field=ref, message=message))
+            except re.error:
+                pass
+
+    for rule in table_rules.get("row_rules", []) or []:
+        if not isinstance(rule, dict):
+            continue
+        try:
+            row = int(rule.get("row"))
+        except (TypeError, ValueError):
+            continue
+        if not 0 <= row < layout["rows"]:
+            continue
+        required_cols = rule.get("required_cols") or []
+        for col in required_cols:
+            try:
+                col_idx = int(col)
+            except (TypeError, ValueError):
+                pos = ref_to_rc(str(col))
+                col_idx = pos[1] if pos else -1
+            ref = rc_to_ref(row, col_idx)
+            if not cell_text(ref):
+                issues.append(ValidationIssue(
+                    field=ref, message=rule.get("message") or f"第 {row + 1} 行必填单元格 {ref} 未填写"))
+
     for rule in ver.validation_rules.get("rules", []) or []:
         if not isinstance(rule, dict):
             continue

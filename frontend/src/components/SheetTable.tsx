@@ -1,6 +1,9 @@
-import type { CSSProperties } from 'react';
-import type { CellStyle, FieldDef, MergeRange, PrintConfig, TableLayout } from '../types/api';
-import { cellKey, columnLabel, coveredCells, styleToCss } from '../utils/format';
+import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
+import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
+import type {
+  CellStyle, CellType, FieldDef, MergeRange, PrintConfig, TableLayout,
+} from '../types/api';
+import { cellKey, columnLabel, coveredCells, parseCellKey, styleToCss } from '../utils/format';
 
 export interface NormalizedCell {
   value: string;
@@ -14,10 +17,177 @@ interface SheetTableProps {
   editable?: boolean;
   selectedKeys?: Set<string>;
   invalidKeys?: Set<string>;
+  activeKey?: string;
   onSelect?: (key: string, shiftKey: boolean) => void;
   onChange?: (key: string, value: string) => void;
+  onNavigate?: (key: string) => void;
   className?: string;
 }
+
+const ROW_HEIGHT_MM_TO_PX = 3.7795;
+
+function rowHeightPixels(heightMm: number | undefined): number | undefined {
+  if (typeof heightMm !== 'number' || !Number.isFinite(heightMm) || heightMm <= 0) return undefined;
+  return heightMm * ROW_HEIGHT_MM_TO_PX;
+}
+
+function nextNavigableKey(
+  row: number,
+  col: number,
+  deltaRow: number,
+  deltaCol: number,
+  rows: number,
+  cols: number,
+  covered: Set<string>,
+): string | null {
+  let r = row + deltaRow;
+  let c = col + deltaCol;
+  while (r >= 0 && r < rows && c >= 0 && c < cols) {
+    if (!covered.has(`${r}:${c}`)) return cellKey(r, c);
+    r += deltaRow;
+    c += deltaCol;
+  }
+  return null;
+}
+
+interface SheetRowProps {
+  row: number;
+  cols: number;
+  rows: number;
+  cells: Record<string, NormalizedCell>;
+  covered: Set<string>;
+  mergeMap: Map<string, MergeRange>;
+  selectedKeys?: Set<string>;
+  invalidKeys?: Set<string>;
+  activeKey?: string;
+  editable: boolean;
+  isHeader: boolean;
+  cellTypes?: Record<string, CellType>;
+  templateStyles?: Record<string, CellStyle>;
+  heightPx?: number;
+  onSelect: (key: string, shiftKey: boolean) => void;
+  onChange: (key: string, value: string) => void;
+  onNavigate: (key: string) => void;
+}
+
+function rowCellsEqual(prev: SheetRowProps, next: SheetRowProps): boolean {
+  if (prev.row !== next.row || prev.cols !== next.cols || prev.rows !== next.rows) return false;
+  if (prev.editable !== next.editable || prev.isHeader !== next.isHeader) return false;
+  if (prev.activeKey !== next.activeKey || prev.heightPx !== next.heightPx) return false;
+  if (prev.covered !== next.covered || prev.mergeMap !== next.mergeMap) return false;
+  if (prev.selectedKeys !== next.selectedKeys || prev.invalidKeys !== next.invalidKeys) return false;
+  if (prev.cellTypes !== next.cellTypes || prev.templateStyles !== next.templateStyles) return false;
+  if (prev.onSelect !== next.onSelect || prev.onChange !== next.onChange || prev.onNavigate !== next.onNavigate) return false;
+  if (prev.cells === next.cells) return true;
+  for (let col = 0; col < prev.cols; col += 1) {
+    const key = cellKey(prev.row, col);
+    const a = prev.cells[key];
+    const b = next.cells[key];
+    if (a === b) continue;
+    if (!a || !b) return false;
+    if (a.value !== b.value || a.style !== b.style) return false;
+  }
+  return true;
+}
+
+const SheetRow = memo(function SheetRow({
+  row,
+  cols,
+  rows,
+  cells,
+  covered,
+  mergeMap,
+  selectedKeys,
+  invalidKeys,
+  activeKey,
+  editable,
+  isHeader,
+  cellTypes,
+  templateStyles,
+  heightPx,
+  onSelect,
+  onChange,
+  onNavigate,
+}: SheetRowProps) {
+  const handleKeyDown = (event: KeyboardEvent<HTMLInputElement | HTMLSelectElement>, key: string) => {
+    // 不拦截 Ctrl/Cmd/Alt 组合键，保证复制粘贴等系统快捷键正常。
+    if (event.ctrlKey || event.metaKey || event.altKey) return;
+    let target: string | null = null;
+    if (event.key === 'Enter') {
+      target = nextNavigableKey(row, parseCellKey(key)?.col ?? 0, event.shiftKey ? -1 : 1, 0, rows, cols, covered);
+    } else if (event.key === 'Tab') {
+      target = nextNavigableKey(row, parseCellKey(key)?.col ?? 0, 0, event.shiftKey ? -1 : 1, rows, cols, covered);
+    }
+    if (!target) return;
+    event.preventDefault();
+    onNavigate(target);
+  };
+
+  return (
+    <tr style={heightPx ? { height: heightPx } : undefined}>
+      {Array.from({ length: cols }, (_, col) => {
+        if (covered.has(`${row}:${col}`)) return null;
+        const key = cellKey(row, col);
+        const merge = mergeMap.get(`${row}:${col}`);
+        const cell = cells[key] || { value: '', style: {} };
+        const templateStyle = templateStyles?.[key] || {};
+        const cellType = cellTypes?.[key];
+        const classes = [
+          selectedKeys?.has(key) ? 'selected' : '',
+          activeKey === key ? 'active' : '',
+          isHeader ? 'header-cell' : '',
+          invalidKeys?.has(key) ? 'invalid' : '',
+        ].filter(Boolean).join(' ');
+        const tdStyle = styleToCss({ ...templateStyle, ...cell.style });
+        if (heightPx) tdStyle.height = heightPx;
+        const commonProps = {
+          'aria-label': `单元格 ${key}`,
+          value: cell.value,
+          onChange: (event: { target: { value: string } }) => onChange(key, event.target.value),
+          onKeyDown: (event: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => handleKeyDown(event, key),
+          style: { textAlign: cell.style.align || 'left' as const },
+        };
+        let editor: ReactNode = null;
+        if (editable) {
+          if (cellType?.type === 'date') {
+            editor = <input {...commonProps} type="date" />;
+          } else if (cellType?.type === 'number') {
+            editor = <input {...commonProps} type="number" step="any" />;
+          } else if (cellType?.type === 'select') {
+            const options = cellType.options?.length ? cellType.options : ['合格', '不合格'];
+            const hasValue = cell.value === '' || options.includes(cell.value);
+            editor = (
+              <select {...commonProps}>
+                <option value="">请选择</option>
+                {!hasValue && <option value={cell.value}>{cell.value}</option>}
+                {options.map((option) => <option key={option} value={option}>{option}</option>)}
+              </select>
+            );
+          } else if (cellType?.type === 'signature') {
+            editor = <input {...commonProps} type="text" className="signature-cell" />;
+          } else {
+            editor = <input {...commonProps} type="text" />;
+          }
+        } else {
+          editor = <span style={{ whiteSpace: 'pre-wrap' }}>{cell.value}</span>;
+        }
+        return (
+          <td
+            key={key}
+            className={classes}
+            style={tdStyle}
+            rowSpan={merge ? merge.r2 - merge.r1 + 1 : undefined}
+            colSpan={merge ? merge.c2 - merge.c1 + 1 : undefined}
+            onClick={(event) => onSelect(key, event.shiftKey)}
+            data-cell={key}
+          >
+            {editor}
+          </td>
+        );
+      })}
+    </tr>
+  );
+}, rowCellsEqual);
 
 export function SheetTable({
   layout,
@@ -26,67 +196,113 @@ export function SheetTable({
   editable = false,
   selectedKeys,
   invalidKeys,
+  activeKey,
   onSelect,
   onChange,
+  onNavigate,
   className,
 }: SheetTableProps) {
   const rows = Math.max(1, Math.min(500, layout.rows || 1));
   const cols = Math.max(1, Math.min(100, layout.cols || 1));
-  const covered = coveredCells(merges);
-  const headerRows = layout.headerRows || 0;
+  const headerRows = Math.max(0, Math.min(rows, layout.headerRows || 0));
+  const repeatHeader = layout.repeatHeader !== false;
+  const splitHeader = headerRows > 0 && repeatHeader;
+  const theadRows = splitHeader ? headerRows : 0;
 
-  const tdStyle = (key: string): CSSProperties => {
-    const cellStyle = cells[key]?.style || {};
-    const templateStyle = layout.styles?.[key] || {};
-    return styleToCss({ ...templateStyle, ...cellStyle });
-  };
+  // 跨 thead/tbody 的合并无法用合法 HTML 表达；渲染时忽略（编辑时由校验拦截）。
+  const visualMerges = useMemo(
+    () => (splitHeader
+      ? merges.filter((merge) => merge.r2 < headerRows || merge.r1 >= headerRows)
+      : merges),
+    [merges, splitHeader, headerRows],
+  );
+  const covered = useMemo(() => coveredCells(visualMerges), [visualMerges]);
+  const mergeMap = useMemo(() => {
+    const map = new Map<string, MergeRange>();
+    visualMerges.forEach((merge) => map.set(`${merge.r1}:${merge.c1}`, merge));
+    return map;
+  }, [visualMerges]);
+
+  // 通过 ref 保持回调引用稳定，避免父组件内联函数导致整表 memo 失效。
+  const onSelectRef = useRef(onSelect);
+  const onChangeRef = useRef(onChange);
+  const onNavigateRef = useRef(onNavigate);
+  onSelectRef.current = onSelect;
+  onChangeRef.current = onChange;
+  onNavigateRef.current = onNavigate;
+  const handleSelect = useCallback((key: string, shiftKey: boolean) => onSelectRef.current?.(key, shiftKey), []);
+  const handleChange = useCallback((key: string, value: string) => onChangeRef.current?.(key, value), []);
+  const handleNavigate = useCallback((key: string) => onNavigateRef.current?.(key), []);
+
+  const tableRef = useRef<HTMLTableElement>(null);
+  const prevActiveRef = useRef<string | undefined>();
+  useEffect(() => {
+    if (!activeKey || prevActiveRef.current === activeKey) return;
+    prevActiveRef.current = activeKey;
+    const scope = tableRef.current;
+    if (!scope) return;
+    const target = scope.querySelector<HTMLElement>(
+      `[data-cell="${activeKey}"] input, [data-cell="${activeKey}"] select`,
+    );
+    target?.focus();
+  }, [activeKey]);
+
+  // colWidths 是相对权重（与后端 PDF/XLSX 一致），前端按百分比分配总宽。
+  const colWeights = Array.from({ length: cols }, (_, index) =>
+    Math.max(0, Number(layout.colWidths?.[index]) || 0),
+  );
+  const totalWeight = colWeights.reduce((sum, value) => sum + value, 0);
+  const colPercent = (index: number) =>
+    `${totalWeight > 0 ? ((colWeights[index] || 0) / totalWeight) * 100 : 100 / cols}%`;
+
+  const renderRow = (row: number) => (
+    <SheetRow
+      key={row}
+      row={row}
+      rows={rows}
+      cols={cols}
+      cells={cells}
+      covered={covered}
+      mergeMap={mergeMap}
+      selectedKeys={selectedKeys}
+      invalidKeys={invalidKeys}
+      activeKey={activeKey}
+      editable={editable}
+      isHeader={row < headerRows}
+      cellTypes={layout.cellTypes}
+      templateStyles={layout.styles}
+      heightPx={rowHeightPixels(layout.rowHeights?.[row])}
+      onSelect={handleSelect}
+      onChange={handleChange}
+      onNavigate={handleNavigate}
+    />
+  );
 
   return (
-    <table className={`editor-sheet ${className || ''}`} style={{ width: layout.colWidths?.length ? layout.colWidths.reduce((a, b) => a + b, 0) : cols * 90 }}>
+    <table
+      ref={tableRef}
+      className={`editor-sheet ${className || ''}`}
+      style={{ width: '100%', tableLayout: 'fixed' }}
+    >
       <colgroup>
         {Array.from({ length: cols }, (_, c) => (
-          <col key={c} style={{ width: layout.colWidths?.[c] ? `${layout.colWidths[c]}px` : 90 }} />
+          <col key={c} style={{ width: colPercent(c) }} />
         ))}
       </colgroup>
-      <tbody>
-        {Array.from({ length: rows }, (_, r) => (
-          <tr key={r} style={layout.rowHeights?.[r] ? { height: layout.rowHeights[r] } : undefined}>
-            {Array.from({ length: cols }, (_, c) => {
-              if (covered.has(`${r}:${c}`)) return null;
-              const key = cellKey(r, c);
-              const merge = merges.find((m) => m.r1 === r && m.c1 === c);
-              const cell = cells[key] || { value: '', style: {} };
-              const classes = [
-                selectedKeys?.has(key) ? 'selected' : '',
-                r < headerRows ? 'header-cell' : '',
-                invalidKeys?.has(key) ? 'invalid' : '',
-              ].filter(Boolean).join(' ');
-              return (
-                <td
-                  key={key}
-                  className={classes}
-                  style={{ ...tdStyle(key), ...(layout.rowHeights?.[r] ? { height: layout.rowHeights[r] } : {}) }}
-                  rowSpan={merge ? merge.r2 - merge.r1 + 1 : undefined}
-                  colSpan={merge ? merge.c2 - merge.c1 + 1 : undefined}
-                  onClick={(e) => onSelect?.(key, e.shiftKey)}
-                  data-cell={key}
-                >
-                  {editable ? (
-                    <input
-                      value={cell.value}
-                      aria-label={`单元格 ${key}`}
-                      onChange={(e) => onChange?.(key, e.target.value)}
-                      style={{ textAlign: cell.style.align || 'left' }}
-                    />
-                  ) : (
-                    <span style={{ whiteSpace: 'pre-wrap' }}>{cell.value}</span>
-                  )}
-                </td>
-              );
-            })}
-          </tr>
-        ))}
-      </tbody>
+      {splitHeader ? (
+        <>
+          <thead>
+            {Array.from({ length: theadRows }, (_, row) => renderRow(row))}
+          </thead>
+          <tbody>
+            {Array.from({ length: rows - theadRows }, (_, index) => renderRow(index + theadRows))}
+          </tbody>
+        </>
+      ) : (
+        <tbody>
+          {Array.from({ length: rows }, (_, row) => renderRow(row))}
+        </tbody>
+      )}
     </table>
   );
 }
@@ -97,6 +313,7 @@ export function PrintSheet({
   projectInfo,
   fields,
   data,
+  computed,
   layout,
   cells,
   merges,
@@ -106,6 +323,7 @@ export function PrintSheet({
   projectInfo: Record<string, unknown>;
   fields: FieldDef[];
   data: Record<string, unknown>;
+  computed?: Record<string, unknown>;
   layout: TableLayout;
   cells: Record<string, NormalizedCell>;
   merges: MergeRange[];
@@ -119,6 +337,16 @@ export function PrintSheet({
     ['监理单位', projectInfo.supervision_unit],
     ['项目经理', projectInfo.project_manager],
   ];
+  const fieldValue = (field: FieldDef): unknown => {
+    if (field.type === 'autofill') return computed?.[field.name] ?? data[field.name];
+    return data[field.name] ?? computed?.[field.name];
+  };
+  const scalarFields = fields
+    .filter((field) => field.type !== 'dynamic_table')
+    .filter((field) => {
+      const value = fieldValue(field);
+      return value !== undefined && value !== null && String(value) !== '';
+    });
   return (
     <div className="print-root print-only print-sheet">
       <h2>{title}</h2>
@@ -128,9 +356,9 @@ export function PrintSheet({
         ))}
       </div>
       <div style={{ marginBottom: 8, fontSize: '10pt' }}>
-        {fields.filter((f) => f.type !== 'dynamic_table').slice(0, 12).map((field) => (
+        {scalarFields.map((field) => (
           <span key={field.name} style={{ marginRight: 18 }}>
-            {field.label}：{String(data[field.name] ?? '—')}
+            {field.label || field.name}：{String(fieldValue(field) ?? '—')}
           </span>
         ))}
       </div>
@@ -154,17 +382,36 @@ export function PrintSheet({
           </div>
         );
       })}
+      {layout.footer && <div className="print-footer">{layout.footer}</div>}
       {printConfig?.signature && <div className="print-signature">{printConfig.signature}</div>}
     </div>
   );
 }
 
+/** 打印页码配置：与纸张规则一起注入，打印结束后移除，避免污染普通页面 */
+export interface PrintPageOptions {
+  showPageNumbers?: boolean;
+  showTotalPages?: boolean;
+}
+
 /** 根据打印配置注入 @page 规则，打印结束后移除，避免污染普通页面 */
-export function applyPrintConfig(config?: PrintConfig): () => void {
+export function applyPrintConfig(
+  config?: PrintConfig,
+  options?: PrintPageOptions | TableLayout,
+): () => void {
   const style = document.createElement('style');
   style.id = 'zhuxu-print-config';
   const m = config?.margins || { top: 15, bottom: 15, left: 12, right: 12 };
-  style.textContent = `@media print { @page { size: ${config?.page_size || 'A4'} ${config?.orientation || 'portrait'}; margin: ${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm; } }`;
+  const showPageNumbers = options?.showPageNumbers !== false;
+  const showTotalPages = options?.showTotalPages !== false;
+  let pageNumberRule = '';
+  if (showPageNumbers) {
+    const content = showTotalPages
+      ? '第 " counter(page) " 页 / 共 " counter(pages) " 页'
+      : '第 " counter(page) " 页';
+    pageNumberRule = ` @bottom-center { content: "${content}"; }`;
+  }
+  style.textContent = `@media print { @page { size: ${config?.page_size || 'A4'} ${config?.orientation || 'portrait'}; margin: ${m.top}mm ${m.right}mm ${m.bottom}mm ${m.left}mm;${pageNumberRule} } }`;
   document.head.appendChild(style);
   return () => style.remove();
 }

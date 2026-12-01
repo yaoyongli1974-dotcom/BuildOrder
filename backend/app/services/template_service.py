@@ -1,3 +1,4 @@
+import re
 from datetime import datetime, timezone
 
 from sqlalchemy import select
@@ -6,6 +7,7 @@ from sqlalchemy.orm import Session
 from app.core.errors import err
 from app.models.template import Template, TemplateVersion
 from app.schemas.template import TemplateCreate, ValidationResult, VersionCreate
+from app.services.table_layout_service import ref_to_rc, resolve_layout, validate_layout
 
 ALLOWED_FIELD_TYPES = {
     "text", "textarea", "number", "date", "select", "multiselect",
@@ -48,25 +50,64 @@ def validate_template(field_schema: dict, table_layout: dict,
         if f.get("required") and f.get("default") not in (None, ""):
             warnings.append(f"字段 {name} 同时设置必填与默认值，请确认")
 
-    rows = table_layout.get("rows")
-    cols = table_layout.get("cols")
-    if not isinstance(rows, int) or rows < 1 or rows > 500:
-        errors.append("table_layout.rows 必须为 1-500 的整数")
-        rows = 1
-    if not isinstance(cols, int) or cols < 1 or cols > 100:
-        errors.append("table_layout.cols 必须为 1-100 的整数")
-        cols = 1
-    for i, m in enumerate(table_layout.get("merges", []) or []):
-        try:
-            r1, c1, r2, c2 = m.get("r1"), m.get("c1"), m.get("r2"), m.get("c2")
-            if not (0 <= r1 <= r2 < rows and 0 <= c1 <= c2 < cols):
-                errors.append(f"合并单元格 #{i} 越界")
-        except (TypeError, KeyError):
-            errors.append(f"合并单元格 #{i} 格式无效")
+    # 统一布局解析/校验：兼容旧模板，并为 v1.1 的行列/合并/单元格类型提供强校验
+    normalized_layout = resolve_layout(table_layout, strict=True)
+    errors.extend(validate_layout(normalized_layout))
 
     for rule in (validation_rules.get("rules", []) or []):
         if isinstance(rule, dict) and rule.get("field") not in names:
             errors.append(f"校验规则引用了不存在的字段: {rule.get('field')}")
+
+    # v1.1 表格级校验规则：坐标必须在布局范围内，避免规则永远不生效或误报。
+    table_rules = validation_rules.get("table_rules") or {}
+    if not isinstance(table_rules, dict):
+        errors.append("validation_rules.table_rules 必须为对象")
+        table_rules = {}
+    rows, cols = normalized_layout["rows"], normalized_layout["cols"]
+
+    def valid_ref(ref) -> bool:
+        pos = ref_to_rc(str(ref))
+        return bool(pos and 0 <= pos[0] < rows and 0 <= pos[1] < cols)
+
+    for ref in (table_rules.get("required_cells") or []):
+        if not valid_ref(ref):
+            errors.append(f"必填单元格引用越界: {ref}")
+    for i, rule in enumerate(table_rules.get("cell_rules") or []):
+        if not isinstance(rule, dict):
+            errors.append(f"单元格规则 #{i} 必须为对象")
+            continue
+        ref = rule.get("ref")
+        if not valid_ref(ref):
+            errors.append(f"单元格规则 #{i} 引用越界: {ref}")
+        if rule.get("type") not in {"number", "date", "text"}:
+            errors.append(f"单元格规则 #{i} 类型无效: {rule.get('type')}")
+        for bound in ("min", "max"):
+            if rule.get(bound) is not None and not isinstance(rule.get(bound), (int, float)):
+                errors.append(f"单元格规则 #{i} {bound} 必须为数字")
+        if rule.get("pattern"):
+            try:
+                re.compile(str(rule["pattern"]))
+            except re.error:
+                errors.append(f"单元格规则 #{i} 正则表达式无效")
+    for i, rule in enumerate(table_rules.get("row_rules") or []):
+        if not isinstance(rule, dict):
+            errors.append(f"行规则 #{i} 必须为对象")
+            continue
+        try:
+            row = int(rule.get("row"))
+        except (TypeError, ValueError):
+            errors.append(f"行规则 #{i} row 必须为整数")
+            continue
+        if not 0 <= row < rows:
+            errors.append(f"行规则 #{i} 行号越界: {row}")
+        for col in (rule.get("required_cols") or []):
+            try:
+                col_idx = int(col)
+            except (TypeError, ValueError):
+                pos = ref_to_rc(str(col))
+                col_idx = pos[1] if pos else -1
+            if not 0 <= col_idx < cols:
+                errors.append(f"行规则 #{i} 列引用越界: {col}")
 
     ps = print_config.get("page_size", "A4")
     if ps not in ALLOWED_PAGE_SIZES:

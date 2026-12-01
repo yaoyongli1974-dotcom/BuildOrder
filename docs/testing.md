@@ -19,8 +19,12 @@ pytest -q
 - `test_auth_hardening.py`：刷新令牌轮换与重放撤销全部会话、生产首管理员令牌三态、上传流式限额（4 例）。
 - `test_postgres_concurrency.py`：真实 PostgreSQL 下两线程并发保存，断言恰好一个 200、一个 409，
   版本号不重复（1 例；SQLite 下跳过）。
+- `test_layout_engine.py`：v1.1 表格引擎 5 例——15 张 starter 模板校验、资料级 `__layout`
+  往返与非法布局拒绝、旧 `__merges` 重叠兼容、XLSX 合并/数值/日期/标题行/页脚、
+  PDF 多页/重复表头/页码总页数/非合并长文本完整绘制、表格级校验规则、非法 `table_rules`
+  在模板创建阶段被拒绝。
 
-结果基线：SQLite **11 passed, 1 skipped**；PostgreSQL 16 **12 passed**。
+结果基线：SQLite **16 passed, 1 skipped**；PostgreSQL 16 **17 passed**。
 
 ## 2. 模板校验
 
@@ -57,10 +61,12 @@ npm run test
 npm run build
 ```
 
-`frontend/tests/` 共 11 个测试文件、36 个用例，覆盖：格式化与表格坐标、API 客户端错误与
+`frontend/tests/` 共 13 个测试文件、73 个用例，覆盖：格式化与表格坐标、API 客户端错误与
 认证头、登录状态持久化、受保护路由与角色、通用 UI 状态、登录表单校验与成功跳转、
 项目列表真实数据与空状态、模板列表、资料目录树、表格渲染/合并/编辑/打印配置、
-版本历史快照。测试使用 jsdom + Testing Library，不依赖后端，也不把接口失败当作通过。
+版本历史快照；v1.1 增加行列增删移动、合并拆分、A1 引用重映射、序列化往返、结构操作
+不修改入参、500×100 上限拒绝、编辑器结构变更写入 `__layout` 与保存 payload。
+测试使用 jsdom + Testing Library，不依赖后端，也不把接口失败当作通过。
 
 ## 5. CI
 
@@ -86,9 +92,13 @@ Docker 冒烟使用 `scripts/ci_smoke.py`（bootstrap/seed/verify）与 `scripts
 - [ ] 首个注册用户角色为 `system_admin`，第二个为 `user`
 - [ ] 15 张 starter 模板全部导入成功且重复导入全部跳过
 - [ ] 用已发布模板创建资料，autofill 字段正确带入项目/结构信息
+- [ ] 旧资料（仅 `__merges`）可正常打开、编辑、保存、导出
 - [ ] 必填与规则校验生效；版本冲突返回 409 且不覆盖他人修改
 - [ ] 保存产生版本记录，历史版本可恢复
 - [ ] XLSX / PDF 导出文件可下载且内容非空
+- [ ] 编辑器插入/删除/移动行列后保存、刷新、撤销/重做均保持结构
+- [ ] 合并/拆分受边界、重叠、跨表头、2000 格限制
+- [ ] PDF 多页时表头重复、页码/总页数正确，长文本不截断；XLSX 合并与行列尺寸一致
 - [ ] 附件上传、下载、删除与审计日志可用
 - [ ] 备份生成 `manifest.txt`，`restore.sh --latest` 能校验并恢复（测试库上验证）
 - [ ] Docker Compose 启动后 `http://127.0.0.1:8080` 可访问，`/api/...` 可代理到后端

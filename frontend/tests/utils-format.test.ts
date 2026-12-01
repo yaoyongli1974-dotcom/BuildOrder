@@ -74,6 +74,11 @@ describe('单元格归一化与样式', () => {
       color: undefined,
       backgroundColor: '#eee',
     });
+    // 模板 JSON 使用 font_size 下划线命名，必须与前端 fontSize 等价渲染
+    expect(styleToCss({ font_size: 14, align: 'right' })).toMatchObject({
+      fontSize: '14pt',
+      textAlign: 'right',
+    });
   });
 });
 

@@ -77,8 +77,23 @@
   "source_note": "原创示例……",
   "description": "……",
   "field_schema": {"fields": [{"name": "project_name", "label": "工程名称", "type": "autofill", "autoFill": "project.name", "required": true}]},
-  "table_layout": {"rows": 10, "cols": 6, "headerRows": 1, "colWidths": [40,40,40,40,40,40], "rowHeights": [12], "merges": [{"r1":0,"c1":0,"r2":0,"c2":5}], "styles": {"A1":{"bold":true,"align":"center"}}},
-  "validation_rules": {"rules": [{"field":"deviation","expression":"deviation <= allowed_deviation","message":"提示语"}]},
+  "table_layout": {
+    "rows": 10, "cols": 6, "headerRows": 1,
+    "repeatHeader": true, "showPageNumbers": true, "showTotalPages": true,
+    "colWidths": [40,40,40,40,40,40], "rowHeights": [12,12,12,12,12,12,12,12,12,12],
+    "merges": [{"r1":0,"c1":0,"r2":0,"c2":5}],
+    "styles": {"A1":{"bold":true,"align":"center","font_size":12}},
+    "cellTypes": {"A3":{"type":"date"},"C3":{"type":"select","options":["合格","不合格"]}},
+    "footer": "示例页脚"
+  },
+  "validation_rules": {
+    "rules": [{"field":"deviation","expression":"deviation <= allowed_deviation","message":"提示语"}],
+    "table_rules": {
+      "required_cells": ["A3"],
+      "cell_rules": [{"ref":"B3","type":"number","min":0,"message":"B3 必须为非负数字"}],
+      "row_rules": [{"row":2,"required_cols":[0,"B"],"message":"第 3 行必填"}]
+    }
+  },
   "print_config": {"page_size":"A4","orientation":"portrait","margins":{"top":18,"bottom":18,"left":15,"right":15},"signature":true,"font_size":10},
   "publish": true
 }
@@ -89,9 +104,15 @@
 `project.build_unit`、`project.construction_unit`、`project.supervision_unit`、`project.design_unit`、
 `project.survey_unit`、`project.address`、`project.project_manager`、`project.start_date`、
 `project.planned_end_date`、`structure.unit_name`、`structure.part`。
-结构校验要求：`fields` 非空；选择类型必须有 `options`；`merges` 不得越界；`page_size` 属于
-`A4/A3/B5/Letter`；页边距在 0-60mm；校验规则引用的字段必须存在。规则表达式只支持受控的
-简单比较 `字段 >=|<=|>|<|== 字段`，不执行任意代码。
+结构校验要求：`fields` 非空；选择类型必须有 `options`；行列 1-500 / 1-100；`headerRows`
+0 到行数；`rowHeights` 长度等于行数（毫米，3-200）；`colWidths` 长度等于列数（相对权重）；
+`merges` 不得越界、重叠、单格或跨重复表头边界，单块 ≤2000 格；`cellTypes` 仅允许
+`text/date/number/signature/select`，select 必须有 `options`；`page_size` 属于
+`A4/A3/B5/Letter`；页边距在 0-60mm；`rules` 引用字段、`table_rules` 的 A1 坐标/行列引用
+必须存在。规则表达式只支持受控的简单比较 `字段 >=|<=|>|<|== 字段`，不执行任意代码。
+
+资料级表格结构修改放在保存请求的 `data.__layout`，字段同上；旧 `data.__merges` 仍兼容。
+布局非法返回 422 `INVALID_LAYOUT`，详情在 `error.details`。
 
 ## 资料目录与编制 `/api/v1`
 

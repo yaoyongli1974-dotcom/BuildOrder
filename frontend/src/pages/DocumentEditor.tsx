@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
-  Alert, Button, Descriptions, Divider, InputNumber, List, message, Modal, Popconfirm,
+  Alert, Button, Descriptions, Divider, Input, InputNumber, List, message, Modal, Popconfirm,
   Select, Space, Tabs, Tag, Tooltip, Tree, Typography,
 } from 'antd';
 import type { DataNode } from 'antd/es/tree';
@@ -40,8 +40,14 @@ import { CopyDocumentModal, MoveDocumentModal } from '../components/DocumentDial
 import {
   categoryOptions, cellKey, downloadBlob, formatDate, normalizeCell, parseCellKey,
 } from '../utils/format';
+import {
+  DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT_MM,
+  deleteCol, deleteRow, insertCol, insertRow, mergeCells, moveCol, moveRow,
+  normalizeLayout, resolveLayout, splitMerge,
+} from '../utils/tableOps';
 import type {
-  CellStyle, CellValue, Category, DocumentDetail, FieldDef, MergeRange, ValidationIssue,
+  CellStyle, CellType, CellValue, Category, DocumentDetail, FieldDef, TableLayout,
+  ValidationIssue,
 } from '../types/api';
 
 const { Text } = Typography;
@@ -66,6 +72,20 @@ interface ConflictInfo {
 }
 
 const draftKey = (id: string) => `zhuxu.draft.${id}`;
+
+const FALLBACK_LAYOUT: TableLayout = { rows: 10, cols: 6, merges: [] };
+
+function snapshotWithLayout(
+  snapshot: Snapshot,
+  nextLayout: TableLayout,
+  nextCells?: Record<string, NormalizedCell>,
+): Snapshot {
+  // __layout 为文档级结构覆盖；__merges 继续镜像写入以兼容旧读取方。
+  return {
+    data: { ...snapshot.data, __layout: nextLayout, __merges: nextLayout.merges },
+    cells: nextCells ?? snapshot.cells,
+  };
+}
 
 function normalizeCells(raw: Record<string, CellValue> | undefined): Record<string, NormalizedCell> {
   const result: Record<string, NormalizedCell> = {};
@@ -155,6 +175,8 @@ export function DocumentEditorPage() {
   const [copyOpen, setCopyOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [pdfUrl, setPdfUrl] = useState<string>();
+  const [typeModalOpen, setTypeModalOpen] = useState(false);
+  const [typeOptionsText, setTypeOptionsText] = useState('合格,不合格');
   const initializedRef = useRef(false);
   const saveFnRef = useRef<() => Promise<void>>(async () => {});
 
@@ -179,11 +201,16 @@ export function DocumentEditorPage() {
   const snapshotText = current ? snapshotJson(current) : '';
   const dirty = Boolean(current && snapshotText !== savedSnapshot);
   const fields: FieldDef[] = detail?.template.field_schema?.fields || [];
-  const layout = detail?.template.table_layout || { rows: 10, cols: 6, merges: [] };
-  const runtimeMerges = (current?.data.__merges as MergeRange[] | undefined) || [];
-  const merges = [...(layout.merges || []), ...runtimeMerges];
-  const range = selectionRange(anchor, focus);
+  const templateLayout = detail?.template.table_layout || FALLBACK_LAYOUT;
+  const layout = useMemo(
+    () => resolveLayout(templateLayout, current?.data || {}),
+    [templateLayout, current?.data],
+  );
+  const merges = layout.merges;
+  const range = useMemo(() => selectionRange(anchor, focus), [anchor, focus]);
   const selectedKeys = useMemo(() => expandRange(range), [range]);
+  const anchorPos = useMemo(() => (anchor ? parseCellKey(anchor) : null), [anchor]);
+  const activeKey = focus || anchor;
 
   const commit = useCallback((mutate: (snapshot: Snapshot) => Snapshot) => {
     setHistory((prev) => {
@@ -219,6 +246,108 @@ export function DocumentEditorPage() {
   const setFieldValue = useCallback((name: string, value: unknown) => {
     commit((snap) => ({ ...snap, data: { ...snap.data, [name]: value } }));
   }, [commit]);
+
+  const applyLayout = useCallback((
+    nextLayout: TableLayout,
+    nextCells?: Record<string, NormalizedCell>,
+  ) => {
+    commit((snap) => snapshotWithLayout(snap, nextLayout, nextCells));
+  }, [commit]);
+
+  /** 结构变更后把选区修正到合法单元格；命中合并区域时落到合并锚点。 */
+  const focusCell = useCallback((nextLayout: TableLayout, row: number, col: number) => {
+    const r = Math.max(0, Math.min(nextLayout.rows - 1, row));
+    const c = Math.max(0, Math.min(nextLayout.cols - 1, col));
+    const merge = (nextLayout.merges || []).find(
+      (item) => r >= item.r1 && r <= item.r2 && c >= item.c1 && c <= item.c2,
+    );
+    const key = merge ? cellKey(merge.r1, merge.c1) : cellKey(r, c);
+    setAnchor(key);
+    setFocus(key);
+  }, []);
+
+  const runStructure = useCallback((
+    operation: (
+      currentLayout: TableLayout,
+      currentCells: Record<string, NormalizedCell>,
+    ) => { layout: TableLayout; cells: Record<string, NormalizedCell> },
+    preferred?: { row: number; col: number },
+  ) => {
+    if (!current || !anchorPos) {
+      message.info('请先选择单元格');
+      return;
+    }
+    try {
+      const result = operation(layout, current.cells);
+      applyLayout(result.layout, result.cells);
+      focusCell(result.layout, preferred?.row ?? anchorPos.row, preferred?.col ?? anchorPos.col);
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '表格结构操作失败');
+    }
+  }, [current, anchorPos, layout, applyLayout, focusCell]);
+
+  const moveRowBy = (delta: number) => {
+    if (!anchorPos) return;
+    runStructure(
+      (currentLayout, currentCells) =>
+        moveRow(currentLayout, currentCells, anchorPos.row, anchorPos.row + delta),
+      { row: anchorPos.row + delta, col: anchorPos.col },
+    );
+  };
+
+  const moveColBy = (delta: number) => {
+    if (!anchorPos) return;
+    runStructure(
+      (currentLayout, currentCells) =>
+        moveCol(currentLayout, currentCells, anchorPos.col, anchorPos.col + delta),
+      { row: anchorPos.row, col: anchorPos.col + delta },
+    );
+  };
+
+  const currentCellType: CellType | undefined = anchor ? layout.cellTypes?.[anchor] : undefined;
+
+  const applyCellType = useCallback((type: CellType['type'], options?: string[]) => {
+    if (!anchor) {
+      message.info('请先选择单元格');
+      return;
+    }
+    const cellTypes: Record<string, CellType> = { ...(layout.cellTypes || {}) };
+    if (type === 'text') {
+      delete cellTypes[anchor];
+    } else if (type === 'select') {
+      cellTypes[anchor] = { type, options: options ?? cellTypes[anchor]?.options ?? ['合格', '不合格'] };
+    } else {
+      cellTypes[anchor] = { type };
+    }
+    applyLayout(normalizeLayout({ ...layout, cellTypes }));
+  }, [anchor, layout, applyLayout]);
+
+  const handleCellTypeChange = (type: CellType['type']) => {
+    const options = currentCellType?.options ?? ['合格', '不合格'];
+    applyCellType(type, type === 'select' ? options : undefined);
+    if (type === 'select') {
+      setTypeOptionsText(options.join(','));
+      setTypeModalOpen(true);
+    }
+  };
+
+  const setRowHeight = (value: number | null) => {
+    if (!anchorPos) return;
+    const heights = [
+      ...(layout.rowHeights ?? Array.from({ length: layout.rows }, () => DEFAULT_ROW_HEIGHT_MM)),
+    ];
+    heights[anchorPos.row] = value ?? DEFAULT_ROW_HEIGHT_MM;
+    applyLayout(normalizeLayout({ ...layout, rowHeights: heights }));
+  };
+
+  const setColWidth = (value: number | null) => {
+    if (!anchorPos) return;
+    const widths = [
+      ...(layout.colWidths ?? Array.from({ length: layout.cols }, () => DEFAULT_COL_WIDTH)),
+    ];
+    widths[anchorPos.col] = value ?? DEFAULT_COL_WIDTH;
+    applyLayout(normalizeLayout({ ...layout, colWidths: widths }));
+  };
 
   // 初始化：从服务端载入，或提示恢复本地草稿
   useEffect(() => {
@@ -391,6 +520,10 @@ export function DocumentEditorPage() {
     [...localIssues, ...issues].forEach((issue) => merged.set(issue.field, issue));
     return Array.from(merged.values());
   }, [localIssues, issues]);
+  const invalidKeys = useMemo(
+    () => new Set(allIssues.map((issue) => issue.field).filter((field) => parseCellKey(field))),
+    [allIssues],
+  );
 
   const validateMutation = useMutation({
     mutationFn: () => documentsApi.validate(id),
@@ -424,7 +557,7 @@ export function DocumentEditorPage() {
   };
 
   const doPrint = () => {
-    const cleanup = applyPrintConfig(detail?.template.print_config);
+    const cleanup = applyPrintConfig(detail?.template.print_config, layout);
     window.print();
     window.setTimeout(cleanup, 1000);
   };
@@ -441,37 +574,31 @@ export function DocumentEditorPage() {
   };
 
   const mergeSelection = () => {
-    if (!range || range.r1 === range.r2 && range.c1 === range.c2) {
+    if (!range || (range.r1 === range.r2 && range.c1 === range.c2)) {
       message.info('请按住 Shift 选择多个单元格后再合并');
       return;
     }
-    commit((snap) => {
-      const existing = (snap.data.__merges as MergeRange[] | undefined) || [];
-      const overlaps = existing.some((m) =>
-        !(range.r2 < m.r1 || range.r1 > m.r2 || range.c2 < m.c1 || range.c1 > m.c2),
-      );
-      if (overlaps) return snap;
-      return { ...snap, data: { ...snap.data, __merges: [...existing, range] } };
-    });
-    message.success('已合并所选单元格');
+    try {
+      const { merges: nextMerges } = mergeCells(layout, range);
+      const nextLayout = normalizeLayout({ ...layout, merges: nextMerges });
+      applyLayout(nextLayout);
+      focusCell(nextLayout, range.r1, range.c1);
+      message.success('已合并所选单元格');
+    } catch (error) {
+      message.error(error instanceof Error ? error.message : '合并单元格失败');
+    }
   };
 
   const unmergeSelection = () => {
-    if (!anchor) return;
-    const pos = parseCellKey(anchor);
-    if (!pos) return;
-    commit((snap) => {
-      const existing = (snap.data.__merges as MergeRange[] | undefined) || [];
-      return {
-        ...snap,
-        data: {
-          ...snap.data,
-          __merges: existing.filter((m) =>
-            !(pos.row >= m.r1 && pos.row <= m.r2 && pos.col >= m.c1 && pos.col <= m.c2),
-          ),
-        },
-      };
-    });
+    if (!anchor || !anchorPos) return;
+    const { merges: nextMerges } = splitMerge(layout, anchor);
+    if (nextMerges.length === (layout.merges || []).length) {
+      message.info('当前单元格不在合并区域内');
+      return;
+    }
+    const nextLayout = normalizeLayout({ ...layout, merges: nextMerges });
+    applyLayout(nextLayout);
+    focusCell(nextLayout, anchorPos.row, anchorPos.col);
     message.success('已取消合并');
   };
 
@@ -579,8 +706,94 @@ export function DocumentEditorPage() {
               onChange={(e) => patchCellStyle({ background: e.target.value })}
             />
           </label>
-          <Button size="small" disabled={!anchor} onClick={mergeSelection}>合并单元格</Button>
-          <Button size="small" disabled={!anchor} onClick={unmergeSelection}>取消合并</Button>
+          <Divider type="vertical" style={{ margin: '0 2px' }} />
+          <Button
+            size="small"
+            disabled={!anchorPos || readonly}
+            onClick={() => runStructure((l, c) => insertRow(l, c, anchorPos?.row ?? 0))}
+          >
+            插入行
+          </Button>
+          <Button
+            size="small"
+            disabled={!anchorPos || readonly}
+            onClick={() => runStructure((l, c) => deleteRow(l, c, anchorPos?.row ?? 0))}
+          >
+            删除行
+          </Button>
+          <Button
+            size="small"
+            disabled={!anchorPos || readonly}
+            onClick={() => runStructure((l, c) => insertCol(l, c, anchorPos?.col ?? 0))}
+          >
+            插入列
+          </Button>
+          <Button
+            size="small"
+            disabled={!anchorPos || readonly}
+            onClick={() => runStructure((l, c) => deleteCol(l, c, anchorPos?.col ?? 0))}
+          >
+            删除列
+          </Button>
+          <Button size="small" disabled={!anchorPos || readonly || anchorPos.row <= 0} onClick={() => moveRowBy(-1)}>上移行</Button>
+          <Button size="small" disabled={!anchorPos || readonly || anchorPos.row >= layout.rows - 1} onClick={() => moveRowBy(1)}>下移行</Button>
+          <Button size="small" disabled={!anchorPos || readonly || anchorPos.col <= 0} onClick={() => moveColBy(-1)}>左移列</Button>
+          <Button size="small" disabled={!anchorPos || readonly || anchorPos.col >= layout.cols - 1} onClick={() => moveColBy(1)}>右移列</Button>
+          <Divider type="vertical" style={{ margin: '0 2px' }} />
+          <label style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            行高(mm)
+            <InputNumber
+              size="small"
+              min={5}
+              max={80}
+              step={1}
+              style={{ width: 74 }}
+              disabled={!anchorPos || readonly}
+              value={anchorPos ? layout.rowHeights?.[anchorPos.row] ?? DEFAULT_ROW_HEIGHT_MM : undefined}
+              onChange={setRowHeight}
+            />
+          </label>
+          <label style={{ fontSize: 12, display: 'inline-flex', alignItems: 'center', gap: 4 }}>
+            列宽权重
+            <InputNumber
+              size="small"
+              min={20}
+              max={300}
+              step={5}
+              style={{ width: 74 }}
+              disabled={!anchorPos || readonly}
+              value={anchorPos ? layout.colWidths?.[anchorPos.col] ?? DEFAULT_COL_WIDTH : undefined}
+              onChange={setColWidth}
+            />
+          </label>
+          <Select
+            size="small"
+            style={{ width: 108 }}
+            placeholder="单元格类型"
+            value={anchor ? currentCellType?.type || 'text' : undefined}
+            disabled={!anchor || readonly}
+            onChange={handleCellTypeChange}
+            options={[
+              { value: 'text', label: '文本' },
+              { value: 'date', label: '日期' },
+              { value: 'number', label: '数值' },
+              { value: 'signature', label: '签名' },
+              { value: 'select', label: '选择项' },
+            ]}
+          />
+          <Button
+            size="small"
+            disabled={!anchor || readonly || currentCellType?.type !== 'select'}
+            onClick={() => {
+              setTypeOptionsText((currentCellType?.options ?? ['合格', '不合格']).join(','));
+              setTypeModalOpen(true);
+            }}
+          >
+            选项
+          </Button>
+          <Divider type="vertical" style={{ margin: '0 2px' }} />
+          <Button size="small" disabled={!anchor || readonly} onClick={mergeSelection}>合并单元格</Button>
+          <Button size="small" disabled={!anchor || readonly} onClick={unmergeSelection}>取消合并</Button>
           <Text type="secondary" style={{ fontSize: 11 }}>Shift 点击可选择区域</Text>
         </div>
 
@@ -631,12 +844,14 @@ export function DocumentEditorPage() {
                 merges={merges}
                 editable={!readonly}
                 selectedKeys={selectedKeys}
-                invalidKeys={new Set(allIssues.map((i) => i.field).filter((f) => parseCellKey(f)))}
+                invalidKeys={invalidKeys}
+                activeKey={activeKey}
                 onSelect={(key, shift) => {
                   if (shift) setFocus(key);
                   else { setAnchor(key); setFocus(key); }
                 }}
                 onChange={setCellValue}
+                onNavigate={(key) => { setAnchor(key); setFocus(key); }}
               />
             </div>
             {allIssues.length > 0 && (
@@ -726,6 +941,7 @@ export function DocumentEditorPage() {
         projectInfo={detail.project_info || {}}
         fields={fields}
         data={current.data}
+        computed={detail.computed || {}}
         layout={layout}
         cells={current.cells}
         merges={merges}
@@ -774,6 +990,31 @@ export function DocumentEditorPage() {
         destroyOnClose
       >
         {pdfUrl && <iframe className="pdf-frame" src={pdfUrl} title="PDF 预览" />}
+      </Modal>
+
+      <Modal
+        title="选择项设置"
+        open={typeModalOpen}
+        onCancel={() => setTypeModalOpen(false)}
+        okText="保存"
+        cancelText="取消"
+        onOk={() => {
+          const options = typeOptionsText.split(/[,，]/).map((item) => item.trim()).filter(Boolean);
+          if (!options.length) {
+            message.error('请至少填写一个选项');
+            return;
+          }
+          applyCellType('select', options);
+          setTypeModalOpen(false);
+        }}
+      >
+        <Text type="secondary">使用英文或中文逗号分隔多个选项，例如：合格,不合格</Text>
+        <Input
+          style={{ marginTop: 8 }}
+          value={typeOptionsText}
+          placeholder="合格,不合格"
+          onChange={(event) => setTypeOptionsText(event.target.value)}
+        />
       </Modal>
 
       <CopyDocumentModal

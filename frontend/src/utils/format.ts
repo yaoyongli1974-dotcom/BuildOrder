@@ -67,7 +67,7 @@ export function styleToCss(style: CellStyle): CSSProperties {
     textDecoration: style.underline ? 'underline' : undefined,
     textAlign: style.align,
     verticalAlign: style.valign,
-    fontSize: style.fontSize ? `${style.fontSize}pt` : undefined,
+    fontSize: (style.fontSize ?? style.font_size) ? `${style.fontSize ?? style.font_size}pt` : undefined,
     color: style.color,
     backgroundColor: style.background,
   };

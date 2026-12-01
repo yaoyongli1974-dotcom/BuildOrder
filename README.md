@@ -1,9 +1,11 @@
-# 筑序 · 建筑资料云（v1.0 MVP）
+# 筑序 · 建筑资料云（v1.1）
 
 [![CI](https://github.com/yaoyongli1974-dotcom/BuildOrder/actions/workflows/ci.yml/badge.svg)](https://github.com/yaoyongli1974-dotcom/BuildOrder/actions/workflows/ci.yml)
 
 跨平台 B/S 建筑工程资料编制平台。以「项目 → 工程结构 → 资料目录 → 模板 → 资料」为主线，
 提供模板驱动的表格编制、自动填充、版本与审计、Excel 导入、XLSX/PDF 导出与附件管理。
+v1.1 增加专业表格引擎：资料级行列增删/移动、合并拆分、行高列宽、单元格类型、
+撤销重做，以及屏幕/打印/PDF/XLSX 一致的布局与分页。
 后端基于 FastAPI + SQLAlchemy 2.x + Alembic，默认 SQLite，生产可切换 PostgreSQL。
 
 ## 架构
@@ -25,6 +27,8 @@ FastAPI 后端（backend/app）
 
 - 模板是纯 JSON：字段定义 + 表格版式 + 校验规则 + 打印配置，可离线校验、经 API 导入；
 - 资料绑定模板的**已发布版本**，保存采用乐观锁，历史版本可恢复；
+- 表格布局分两层：模板版式不可变，资料级结构修改存于 `data.__layout`，导出与编辑共用同一解析器；
+- 行高单位为毫米，列宽为相对权重；单资料上限 500 行 × 100 列、单合并块 2000 格；
 - 所有写操作写入审计日志；模板规则表达式受控解析，不执行任意代码。
 
 ## 快速启动（本地开发）
@@ -61,9 +65,11 @@ docker compose -f deployment/docker-compose.yml --env-file .env up -d --build
 
 ## 默认账号说明
 
-系统**没有硬编码默认账号或默认密码**。首次部署后通过 `POST /api/v1/auth/register`
-注册的第一个用户自动成为 `system_admin`；之后注册的用户为普通 `user`，需由项目负责人
-加入项目才能参与。请妥善保管首个管理员凭据，并通过 `/api/v1/auth/refresh` 轮换令牌。
+系统**没有硬编码默认账号或默认密码**。开发环境的第一个注册用户自动成为 `system_admin`；
+生产环境（`ENVIRONMENT=production`）必须配置 `BOOTSTRAP_ADMIN_TOKEN`，首次注册时携带
+`X-Bootstrap-Token`，否则返回 503/403。创建首个管理员后应立即从环境删除该令牌。
+之后注册的用户为普通 `user`，需由项目负责人加入项目才能参与。请妥善保管管理员凭据，
+并通过 `/api/v1/auth/refresh` 轮换令牌。
 
 ## 目录结构
 
@@ -96,15 +102,18 @@ docker compose -f deployment/docker-compose.yml --env-file .env up -d --build
 
 ## 验收清单
 
-- [x] 后端 `pytest -q` 全部通过（真实 API、真实数据库、真实文件与 PDF；7 项）
-- [x] `python3 scripts/validate_templates.py` 15/15 通过（149 个字段）
-- [x] 模板导入首次全部成功，重复执行全部跳过
-- [x] 用模板创建资料，autofill 字段正确带入项目与结构信息
-- [x] 资料校验、乐观锁冲突、版本恢复、XLSX/PDF 导出、附件与审计闭环
+- [x] 后端 SQLite 全量 `pytest`：16 passed / 1 skipped（跳过仅 PostgreSQL 的并发锁用例）
+- [x] 后端 PostgreSQL 16 全量 `pytest`：17 passed；迁移 upgrade/check/downgrade/upgrade 通过
+- [x] `python3 scripts/validate_templates.py` 15/15 通过（149 个字段，Schema 严格校验）
+- [x] 模板导入首次全部成功，重复执行全部跳过；15 张模板逐张创建资料可用
+- [x] 资料校验、乐观锁冲突（409）、版本恢复、XLSX/PDF 导出、附件与审计闭环
+- [x] v1.1 表格引擎：行列增删/移动、合并拆分、行高列宽、单元格类型、撤销重做
+- [x] PDF/XLSX 多页、重复表头、页码/总页数、合并、长文本换行、字段与动态行
+- [x] 前端 typecheck / 13 文件 73 用例 / production build 全部通过
 - [x] 真实浏览器联调：注册/登录/建项目/结构/目录/建资料/编辑保存/刷新恢复/预览
 - [x] 备份文件非空且含 SHA-256 清单；恢复前自动生成保护性备份，实测可恢复
-- [ ] `docker compose` 启动验证（当前开发环境未安装 Docker，配置与镜像文件已提供）
-- [ ] GitHub Actions 实跑（本地等价命令：后端 pytest、模板校验、前端 typecheck/test/build 均通过）
+- [x] Docker Compose 真实构建、启动、健康检查、代理、非 root、重启持久化（CI）
+- [x] GitHub Actions 8 个 job 全绿，`release-gate` 汇总门禁
 
 ## 合规声明
 
@@ -121,3 +130,4 @@ docker compose -f deployment/docker-compose.yml --env-file .env up -d --build
 - [用户使用指南](docs/user-guide.md)
 - [测试与验收](docs/testing.md)
 - [v1.0.1 生产可靠性验证报告](docs/v1.0.1-verification.md)
+- [v1.1 专业表格引擎技术报告](docs/v1.1-table-engine.md)

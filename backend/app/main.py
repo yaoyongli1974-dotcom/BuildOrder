@@ -29,7 +29,7 @@ app = FastAPI(
     lifespan=lifespan,
     title=settings.PROJECT_NAME,
     description="筑序：跨平台 B/S 建筑工程资料编制平台 MVP API",
-    version="1.0.0",
+    version="1.1.0",
     docs_url="/docs", redoc_url="/redoc", openapi_url="/openapi.json",
 )
 
@@ -55,7 +55,7 @@ def health():
     from app.core.database import engine
     with engine.connect() as conn:
         conn.execute(text("SELECT 1"))
-    return {"status": "ok", "service": "zhuxu", "version": "1.0.0"}
+    return {"status": "ok", "service": "zhuxu", "version": "1.1.0"}
 
 
 @app.get("/", tags=["运维"])
