@@ -1,5 +1,7 @@
 # 筑序 · 建筑资料云（v1.0 MVP）
 
+[![CI](https://github.com/yaoyongli1974-dotcom/BuildOrder/actions/workflows/ci.yml/badge.svg)](https://github.com/yaoyongli1974-dotcom/BuildOrder/actions/workflows/ci.yml)
+
 跨平台 B/S 建筑工程资料编制平台。以「项目 → 工程结构 → 资料目录 → 模板 → 资料」为主线，
 提供模板驱动的表格编制、自动填充、版本与审计、Excel 导入、XLSX/PDF 导出与附件管理。
 后端基于 FastAPI + SQLAlchemy 2.x + Alembic，默认 SQLite，生产可切换 PostgreSQL。
@@ -118,3 +120,4 @@ docker compose -f deployment/docker-compose.yml --env-file .env up -d --build
 - [API 清单](docs/api.md)
 - [用户使用指南](docs/user-guide.md)
 - [测试与验收](docs/testing.md)
+- [v1.0.1 生产可靠性验证报告](docs/v1.0.1-verification.md)
