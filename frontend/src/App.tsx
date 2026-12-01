@@ -28,6 +28,12 @@ const MigrationPage = lazy(() => import('./pages/TemplateMigration').then((m) =>
 const MigrationJobsPage = lazy(() => import('./pages/MigrationJobs').then((m) => ({ default: m.MigrationJobsPage })));
 const ReviewTasksPage = lazy(() => import('./pages/ReviewTasks').then((m) => ({ default: m.ReviewTasksPage })));
 const OrganizationsPage = lazy(() => import('./pages/Organizations').then((m) => ({ default: m.OrganizationsPage })));
+const ProjectWorkbenchPage = lazy(() => import('./pages/ProjectWorkbench').then((m) => ({ default: m.ProjectWorkbenchPage })));
+const QualityCenterPage = lazy(() => import('./pages/QualityCenter').then((m) => ({ default: m.QualityCenterPage })));
+const BatchCenterPage = lazy(() => import('./pages/BatchCenter').then((m) => ({ default: m.BatchCenterPage })));
+const CatalogCenterPage = lazy(() => import('./pages/CatalogCenter').then((m) => ({ default: m.CatalogCenterPage })));
+const BillingPage = lazy(() => import('./pages/Billing').then((m) => ({ default: m.BillingPage })));
+const AnalyticsPage = lazy(() => import('./pages/Analytics').then((m) => ({ default: m.AnalyticsPage })));
 
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
@@ -65,6 +71,9 @@ export function AppRoutes() {
           <Route path="projects/new" element={<ProjectFormPage />} />
           <Route path="projects/:id/edit" element={<ProjectFormPage />} />
           <Route path="projects/:id" element={<ProjectDetailPage />} />
+          <Route path="projects/:id/workbench" element={<ProjectWorkbenchPage />} />
+          <Route path="projects/:id/quality" element={<QualityCenterPage />} />
+          <Route path="projects/:id/batches" element={<BatchCenterPage />} />
           <Route path="projects/:id/structure" element={<StructurePage />} />
           <Route path="projects/:id/categories" element={<CategoryPage />} />
           <Route path="projects/:id/members" element={<MembersPage />} />
@@ -79,6 +88,9 @@ export function AppRoutes() {
           <Route path="projects/:id/migration-jobs" element={<MigrationJobsPage />} />
           <Route path="reviews" element={<ReviewTasksPage />} />
           <Route path="organizations" element={<OrganizationsPage />} />
+          <Route path="catalogs" element={<CatalogCenterPage />} />
+          <Route path="billing" element={<BillingPage />} />
+          <Route path="admin/analytics" element={<AnalyticsPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
       </Route>

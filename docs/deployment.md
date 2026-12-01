@@ -114,3 +114,73 @@ PostgreSQL 的 `pg_dump` 必须与服务器主版本一致，否则可能出现 
 2. 回滚：切回旧镜像 → 如需数据回滚，按上文执行 `restore.sh`。
 3. 模板变更：新增/修改 `templates/starter/*.json` → `validate_templates.py` → 由管理员导入；
    已存在编码会跳过，需要更新请使用模板版本 API（`POST /templates/{id}/versions`）。
+
+## v1.3 → v1.4 升级说明
+
+### 1. 升级前检查
+
+1. 确认当前版本与迁移版本：`alembic current` 应为 `f7a8b9c0d1e2`。
+2. 完成数据库与附件备份，并在隔离库演练恢复。
+3. 确认 `.env` 中 `SECRET_KEY`、`CORS_ORIGINS`、`POSTGRES_PASSWORD` 已配置，生产不得使用 SQLite 或 `CORS_ORIGINS=*`。
+4. 预留维护窗口：迁移只新增表/列与索引，不删除既有数据。
+
+### 2. 执行升级
+
+```bash
+git fetch --all
+git checkout <v1.4 commit>
+docker compose -f deployment/docker-compose.yml --env-file .env build
+docker compose -f deployment/docker-compose.yml --env-file .env run --rm backend alembic upgrade head
+docker compose -f deployment/docker-compose.yml --env-file .env up -d
+```
+
+后端容器启动命令本身也执行 `alembic upgrade head`，手工执行一次可用于提前暴露迁移问题。
+
+### 3. v1.4 迁移内容
+
+迁移 `b8c9d0e1f2a3`（`down_revision=f7a8b9c0d1e2`）：
+
+- `templates` 新增 `tags`、`stages`、`document_category`、`usage_notes`。
+- `export_jobs` 新增 `batch_id` 与索引。
+- 新增 `plans`、`subscriptions`、`subscription_events`。
+- 新增 `catalog_templates`、`project_catalogs`。
+- 新增 `quality_runs`、`quality_issues`。
+- 新增 `generation_jobs`、`generation_job_items`。
+- 新增 `export_batches`。
+- 新增 `onboarding_states`、`ai_suggestions`。
+
+迁移兼容 SQLite 与 PostgreSQL 16；新列均有默认值，可在线执行。
+
+### 4. 套餐初始化
+
+首次调用 `GET /api/v1/billing/plans` 或 `GET /billing/entitlements` 时自动写入默认套餐：
+
+| 编码 | 名称 | 项目 | 成员 | 资料 | 存储 |
+| --- | --- | --- | --- | --- | --- |
+| free | 免费体验版 | 20 | 10 | 1000 | 200MB |
+| pro | 个人专业版 | 50 | 10 | 5000 | 5GB |
+| team | 团队版 | 200 | 50 | 50000 | 50GB |
+| enterprise | 企业版 | 不限 | 不限 | 不限 | 不限 |
+
+可在“套餐权益”或管理接口调整，不要在前端硬编码。
+
+### 5. 升级后验证
+
+```bash
+curl -fsS https://<域名>/health/ready
+curl -fsS https://<域名>/api/v1/billing/plans
+```
+
+- 登录后检查工程工作台统计、目录应用、质量检查、批量编制/导出。
+- 验证既有资料可打开、保存、导出，历史模板版本未变化。
+- 检查审计日志出现 `catalog.apply`、`quality.check`、`generation.*`、`export.batch.*`、`billing.*` 等新动作。
+
+### 6. 回滚
+
+代码回滚到 v1.3 前，先确认是否需要 `alembic downgrade f7a8b9c0d1e2`。该 downgrade 会删除 v1.4 新增表/列，**必须先备份**；已有资料、模板、附件不受影响。
+
+### 7. 运行要求
+
+- 后台任务（批量编制、批量导出）由 API 进程的 `BackgroundTasks` 执行；多实例部署时需避免同一任务被重复触发，当前通过条件更新抢占与幂等键保证单次执行。
+- 生产建议至少 2 个 worker 并由反向代理限制请求体（默认 nginx `client_max_body_size 25m`）。
+- 质量检查、批量任务与导出均受套餐权益和项目权限双重校验。

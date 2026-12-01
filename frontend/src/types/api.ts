@@ -144,6 +144,10 @@ export interface TemplateMeta {
   standard_expiry_date?: string | null;
   keywords?: string;
   applicable_scope?: string;
+  tags?: string;
+  stages?: string;
+  document_category?: string;
+  usage_notes?: string;
   visibility?: 'public' | 'private';
   status_reason?: string;
   status_changed_at?: string | null;

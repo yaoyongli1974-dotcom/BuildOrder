@@ -82,6 +82,8 @@ export function TemplateListPage() {
   const [professional, setProfessional] = useState<string | undefined>();
   const [region, setRegion] = useState<string | undefined>();
   const [standardVersion, setStandardVersion] = useState<string | undefined>();
+  const [tag, setTag] = useState<string | undefined>();
+  const [stage, setStage] = useState<string | undefined>();
   const [effectiveOnly, setEffectiveOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
@@ -90,10 +92,11 @@ export function TemplateListPage() {
   const [form] = Form.useForm<TemplateInput>();
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['templates', search, status, category, professional, region, standardVersion, effectiveOnly, page, pageSize],
+    queryKey: ['templates', search, status, category, professional, region, standardVersion, tag, stage, effectiveOnly, page, pageSize],
     queryFn: () => templatesApi.list({
       search: search || undefined, status, category, professional_type: professional,
-      region, standard_version: standardVersion, effective_only: effectiveOnly,
+      region, standard_version: standardVersion, tag, stage,
+      effective_only: effectiveOnly,
       page, page_size: pageSize,
     }),
   });
@@ -182,6 +185,12 @@ export function TemplateListPage() {
         <Select allowClear placeholder="标准版本" style={{ width: 130 }} value={standardVersion}
           onChange={(v) => { setStandardVersion(v); setPage(1); }}
           options={(meta?.standard_versions || []).map((v) => ({ value: v, label: v }))} />
+        <Select allowClear placeholder="标签" style={{ width: 120 }} value={tag}
+          onChange={(v) => { setTag(v); setPage(1); }}
+          options={(meta?.tags || []).map((v) => ({ value: v, label: v }))} />
+        <Select allowClear placeholder="适用阶段" style={{ width: 130 }} value={stage}
+          onChange={(v) => { setStage(v); setPage(1); }}
+          options={(meta?.stages || []).map((v) => ({ value: v, label: v }))} />
         <Button type={effectiveOnly ? 'primary' : 'default'} onClick={() => { setEffectiveOnly(!effectiveOnly); setPage(1); }}>
           仅当前有效
         </Button>
@@ -193,7 +202,7 @@ export function TemplateListPage() {
           rowKey="id"
           loading={isLoading}
           dataSource={data?.items || []}
-          scroll={{ x: 980 }}
+          scroll={{ x: 1150 }}
           pagination={{
             current: page,
             pageSize,
@@ -212,6 +221,7 @@ export function TemplateListPage() {
             },
             { title: '模板编码', dataIndex: 'template_code', width: 160 },
             { title: '分类', dataIndex: 'category', width: 130, render: (v: string) => v || '—' },
+            { title: '标签/阶段', width: 170, render: (_: unknown, r) => [r.tags, r.stages].filter(Boolean).join(' / ') || '—' },
             { title: '专业类型', dataIndex: 'professional_type', width: 110, render: (v: string) => v || '—' },
             { title: '标准编号', dataIndex: 'standard_code', width: 150, render: (v: string, r) => v || r.standard_reference || '—' },
             { title: '标准版本', dataIndex: 'standard_version', width: 100, render: (v: string) => v || '—' },

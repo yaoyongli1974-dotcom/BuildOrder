@@ -140,3 +140,13 @@ Docker 冒烟使用 `scripts/ci_smoke.py`（bootstrap/seed/verify）与 `scripts
 ### 备份恢复
 
 `bash scripts/drill_sqlite_restore.sh` 真实执行备份、篡改、恢复、SQLite integrity_check 与附件校验，输出 `SQLITE_RESTORE_DRILL=PASS`。PostgreSQL 恢复演练由 `scripts/drill_pg_restore.sh` 与 CI `backup-restore-postgres` 执行：Run `46670526453` 输出 `PG_DRILL_OK`，7 表行数/MD5/孤儿/ Alembic 版本一致，损坏备份被拒绝。生产规模 RTO 未验证。
+
+## v1.4 验证结果（2026-12-02）
+
+- 后端 SQLite：`93 passed, 2 skipped`（152.35s）。
+- 后端 PostgreSQL 16.16（库 `buildorder_v14`，端口 55433）：`95 passed`（144.54s）。
+- 前端：17 个测试文件、`89 passed`；`tsc --noEmit` 通过；lint 0 error / 9 warning；`npm run build` 成功。
+- 迁移：SQLite 与 PG16 均从既有 head 升级到 `b8c9d0e1f2a3` 成功。
+- 新增覆盖：`test_v14_product.py`（工作台统计、目录版本/合并、质量检查与权益门禁、批量生成幂等与失败重试、批量导出 ZIP/manifest、套餐/试用/用量、onboarding、AI 人工采纳、跨租户 403）；`v14-product.test.tsx`（工作台、质量、套餐、目录、批量任务）。
+- 真实 Chrome 5000 行回归：5000×8、DOM 891、虚拟化渲染 96–208 cell、FPS p95 16.7ms、400 cell 粘贴 78ms、保存 1346.7ms、断网草稿 1,542,497B 且可恢复。明细见 `docs/v1.4-release-acceptance.md`。
+- 未验证：真实支付、公网域名/TLS、新接口生产容量、真实 AI 模型、真实客户数据、分支保护（PAT 403）。

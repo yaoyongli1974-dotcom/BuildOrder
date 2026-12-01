@@ -10,6 +10,9 @@ export interface TemplateQuery {
   standard_version?: string;
   document_type?: string;
   project_type?: string;
+  tag?: string;
+  stage?: string;
+  document_category?: string;
   effective_only?: boolean;
   sort?: string;
   order?: 'asc' | 'desc';
@@ -24,6 +27,9 @@ export interface TemplateMetaOptions {
   standard_versions: string[];
   document_types: string[];
   project_types: string[];
+  tags: string[];
+  stages: string[];
+  document_categories: string[];
   statuses: string[];
 }
 

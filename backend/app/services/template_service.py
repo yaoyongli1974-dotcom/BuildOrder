@@ -227,7 +227,8 @@ def create_template(db: Session, data: TemplateCreate, user_id: str) -> tuple[Te
         standard_effective_date=data.standard_effective_date,
         standard_expiry_date=data.standard_expiry_date,
         keywords=data.keywords, applicable_scope=data.applicable_scope,
-        visibility=data.visibility,
+        visibility=data.visibility, tags=data.tags, stages=data.stages,
+        document_category=data.document_category, usage_notes=data.usage_notes,
         status="draft", current_version=1, created_by=user_id,
         status_changed_at=_now(), status_changed_by=user_id,
     )

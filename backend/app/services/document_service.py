@@ -173,6 +173,8 @@ def _ensure_category(db: Session, project_id: str, category_id: Optional[str]):
 def create_document(db: Session, user, project: Project, data: DocumentCreate,
                     request=None) -> tuple[Document, DocumentData]:
     check_project_writable(project, user)
+    from app.services.billing_service import check_feature
+    check_feature(db, user, "max_documents", amount=1, project_id=project.id)
     ver = db.get(TemplateVersion, data.template_version_id)
     if not ver or ver.status not in PUBLISHED_STATES:
         err(404, "TEMPLATE_VERSION_UNAVAILABLE", "模板版本不存在或未发布")
@@ -392,6 +394,8 @@ def copy_document(db: Session, user, doc: Document, data: CopyIn, request=None) 
     if not project:
         err(404, "PROJECT_NOT_FOUND", "目标项目不存在")
     check_project_writable(project, user)
+    from app.services.billing_service import check_feature
+    check_feature(db, user, "max_documents", amount=1, project_id=project.id)
     _ensure_category(db, target_project_id, data.target_category_id)
     organization_service.check_quota(db, project.organization_id, "documents")
     node = None

@@ -13,6 +13,7 @@ class ExportJob(UUIDPkMixin, Base):
 
     project_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     document_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
+    batch_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
     export_type: Mapped[str] = mapped_column(String(20), nullable=False)  # xlsx | pdf
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="done", index=True)
     file_path: Mapped[str] = mapped_column(String(500), nullable=False, default="")

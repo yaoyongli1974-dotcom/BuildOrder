@@ -72,6 +72,8 @@ def create_project(payload: ProjectCreate, request: Request,
     if organization_id:
         organization_service.check_org_access(db, user, organization_id, "admin")
         organization_service.check_quota(db, organization_id, "projects")
+    from app.services.billing_service import check_feature
+    check_feature(db, user, "max_projects", organization_id=organization_id)
     basic = dict(data.pop("basic_info", {}) or {})
     basic.setdefault("name", payload.name)
     basic.setdefault("code", payload.code)
@@ -181,6 +183,8 @@ def add_member(project_id: str, payload: MemberIn, request: Request,
     if db.execute(select(ProjectMember).where(ProjectMember.project_id == project_id,
                                               ProjectMember.user_id == payload.user_id)).scalar_one_or_none():
         err(409, "MEMBER_EXISTS", "用户已是项目成员")
+    from app.services.billing_service import check_feature
+    check_feature(db, user, "max_members", project_id=project_id)
     m = ProjectMember(project_id=project_id, user_id=payload.user_id,
                       role=payload.role, added_by=user.id)
     db.add(m)

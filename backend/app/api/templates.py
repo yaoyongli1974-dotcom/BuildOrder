@@ -12,7 +12,8 @@ from app.core.errors import err
 from app.models.template import Template, TemplateVersion
 from app.schemas.common import Page
 from app.schemas.template import (
-    TemplateCreate, TemplateOut, TemplateStatusIn, TemplateVersionOut, ValidationResult, VersionCreate,
+    TemplateCreate, TemplateMetadataIn, TemplateOut, TemplateStatusIn, TemplateVersionOut,
+    ValidationResult, VersionCreate,
 )
 from app.services import template_service
 
@@ -40,6 +41,8 @@ def list_templates(
     category: Optional[str] = None, professional_type: Optional[str] = None,
     region: Optional[str] = None, standard_version: Optional[str] = None,
     document_type: Optional[str] = None, project_type: Optional[str] = None,
+    tag: Optional[str] = None, stage: Optional[str] = None,
+    document_category: Optional[str] = None,
     effective_only: bool = False, sort: str = "updated_at", order: str = "desc",
     page: int = 1, page_size: int = 20,
     db: Session = Depends(get_db), user=Depends(get_current_user),
@@ -66,6 +69,12 @@ def list_templates(
         q = q.where(Template.document_type == document_type)
     if project_type:
         q = q.where(Template.project_type == project_type)
+    if tag:
+        q = q.where(Template.tags.like(f"%{tag}%"))
+    if stage:
+        q = q.where(Template.stages.like(f"%{stage}%"))
+    if document_category:
+        q = q.where(Template.document_category == document_category)
     if effective_only:
         today = date.today()
         q = q.where(Template.status == "published")
@@ -94,8 +103,32 @@ def template_meta(db: Session = Depends(get_db), user=Depends(get_current_user))
         "standard_versions": distinct("standard_version"),
         "document_types": distinct("document_type"),
         "project_types": distinct("project_type"),
+        "tags": sorted({t.strip() for r in rows for t in (r.tags or "").split(",") if t.strip()}),
+        "stages": sorted({t.strip() for r in rows for t in (r.stages or "").split(",") if t.strip()}),
+        "document_categories": distinct("document_category"),
         "statuses": ["draft", "review", "published", "deprecated", "disabled"],
     }
+
+
+@router.patch("/{template_id}/metadata", response_model=TemplateOut, summary="更新模板中心元数据")
+def update_template_metadata(template_id: str, payload: TemplateMetadataIn, request: Request,
+                             db: Session = Depends(get_db), user=Depends(get_current_user)):
+    tpl = db.get(Template, template_id)
+    if not tpl or not template_service.can_view_template(tpl, user, db):
+        err(404, "TEMPLATE_NOT_FOUND", "模板不存在")
+    if user.role != "system_admin" and tpl.created_by != user.id:
+        err(403, "FORBIDDEN", "只能修改自己创建的模板元数据")
+    changed = {k: v for k, v in payload.model_dump(exclude_none=True).items()}
+    if not changed:
+        err(422, "NOTHING_TO_UPDATE", "没有需要更新的字段")
+    for key, value in changed.items():
+        setattr(tpl, key, value)
+    db.add(tpl)
+    record_audit(db, request, "template.metadata_update", "template", tpl.id,
+                 summary={"changed": sorted(changed)})
+    db.commit()
+    db.refresh(tpl)
+    return TemplateOut.model_validate(tpl)
 
 
 @router.get("/{template_id}", summary="模板详情（含版本）")

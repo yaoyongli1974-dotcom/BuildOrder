@@ -25,6 +25,10 @@ class TemplateCreate(BaseModel):
     keywords: str = Field(default="", max_length=2000)
     applicable_scope: str = Field(default="", max_length=2000)
     visibility: str = Field(default="public", pattern="^(public|private)$")
+    tags: str = Field(default="", max_length=1000)
+    stages: str = Field(default="", max_length=200)
+    document_category: str = Field(default="", max_length=100)
+    usage_notes: str = Field(default="", max_length=4000)
     field_schema: dict
     table_layout: dict
     validation_rules: dict = Field(default_factory=dict)
@@ -49,6 +53,19 @@ class TemplateStatusIn(BaseModel):
     version_id: Optional[str] = None
 
 
+class TemplateMetadataIn(BaseModel):
+    category: Optional[str] = Field(default=None, max_length=100)
+    professional_type: Optional[str] = Field(default=None, max_length=100)
+    applicable_region: Optional[str] = Field(default=None, max_length=100)
+    document_type: Optional[str] = Field(default=None, max_length=100)
+    project_type: Optional[str] = Field(default=None, max_length=100)
+    tags: Optional[str] = Field(default=None, max_length=1000)
+    stages: Optional[str] = Field(default=None, max_length=200)
+    document_category: Optional[str] = Field(default=None, max_length=100)
+    usage_notes: Optional[str] = Field(default=None, max_length=4000)
+    description: Optional[str] = Field(default=None, max_length=2000)
+
+
 class TemplateOut(ORMModel):
     id: str
     template_code: str
@@ -71,6 +88,10 @@ class TemplateOut(ORMModel):
     keywords: str = ""
     applicable_scope: str = ""
     visibility: str = "public"
+    tags: str = ""
+    stages: str = ""
+    document_category: str = ""
+    usage_notes: str = ""
     status_reason: str = ""
     status_changed_at: Optional[datetime] = None
     status_changed_by: Optional[str] = None

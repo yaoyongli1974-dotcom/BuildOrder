@@ -77,7 +77,8 @@ describe('模板列表页', () => {
     vi.mocked(templatesApi.meta).mockResolvedValue({
       categories: ['质量控制'], professional_types: ['建筑工程'], regions: ['示例'],
       standard_versions: ['模板 v1.0'], document_types: ['质量记录'],
-      project_types: ['房屋建筑工程'], statuses: ['published'],
+      project_types: ['房屋建筑工程'], tags: [], stages: [], document_categories: [],
+      statuses: ['published'],
     });
 
     renderPage();
@@ -91,7 +92,8 @@ describe('模板列表页', () => {
   it('系统管理员可见新建入口', async () => {
     vi.mocked(templatesApi.meta).mockResolvedValue({
       categories: [], professional_types: [], regions: [], standard_versions: [],
-      document_types: [], project_types: [], statuses: [],
+      document_types: [], project_types: [], tags: [], stages: [],
+      document_categories: [], statuses: [],
     });
     vi.mocked(templatesApi.list).mockResolvedValue({
       items: [],

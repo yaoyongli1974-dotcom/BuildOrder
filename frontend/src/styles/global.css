@@ -207,3 +207,21 @@ body.theme-dark .ant-card-head, body.theme-dark .editor-panel-head { background:
 body.theme-dark .ant-table-thead > tr > th { background: #223343 !important; color: #e6edf3 !important; }
 body.theme-dark .editor-sheet, body.theme-dark .preview-sheet { background: #fff; color: #1c2b3a; }
 body.theme-dark .ant-input, body.theme-dark .ant-select-selector { background: #223343 !important; color: #e6edf3 !important; }
+
+/* v1.4 产品化页面 */
+.workbench-status { background: #f7f9fb; border: 1px solid #edf1f5; border-radius: 8px; padding: 10px 12px; }
+.workbench-status-value { font-size: 26px; font-weight: 600; color: #1f2d3d; margin-top: 4px; }
+.plan-card { height: 100%; }
+.plan-card-active { border-color: #145a8a; box-shadow: 0 0 0 1px rgba(20, 90, 138, 0.2); }
+.plan-features { list-style: none; padding: 0; margin: 12px 0 16px; min-height: 132px; }
+.plan-features li { display: flex; align-items: center; gap: 8px; padding: 4px 0; color: #1f2d3d; }
+.plan-features li .anticon { color: #389e0d; }
+.plan-features li.muted { color: #9aa7b4; }
+.plan-features li.muted .anticon { color: #c5ced8; }
+.analytics-bars { display: flex; align-items: flex-end; gap: 4px; height: 140px; }
+.analytics-bar { flex: 1; display: flex; align-items: flex-end; height: 100%; background: #f2f5f8; border-radius: 3px; }
+.analytics-bar > div { width: 100%; background: linear-gradient(180deg, #3b86b8, #145a8a); border-radius: 3px; min-height: 2px; }
+.onboarding-card .ant-steps { margin-top: 4px; }
+@media (max-width: 640px) {
+  .plan-features { min-height: 0; }
+}

@@ -13,6 +13,7 @@ import { projectsApi } from '../api/projects';
 import { useAuthStore } from '../store/auth';
 import { EmptyState, ErrorState, LoadingState, PageHeader, StatusTag } from '../components/ui';
 import { formatDate } from '../utils/format';
+import { OnboardingCard } from '../components/OnboardingCard';
 
 const { Text, Title } = Typography;
 
@@ -39,6 +40,8 @@ export function DashboardPage() {
           </Button>
         }
       />
+
+      <OnboardingCard />
 
       <Row gutter={[16, 16]}>
         <Col xs={24} sm={12} lg={6}>

@@ -42,6 +42,11 @@ class Template(UUIDPkMixin, TimestampMixin, Base):
     review_version_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     approved_review_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     approved_content_hash: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    # v1.4 模板中心：标签/适用阶段/资料类别/使用说明，均参与检索与筛选。
+    tags: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    stages: Mapped[str] = mapped_column(String(200), nullable=False, default="")
+    document_category: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    usage_notes: Mapped[str] = mapped_column(Text, nullable=False, default="")
 
 
 class TemplateVersion(UUIDPkMixin, TimestampMixin, Base):

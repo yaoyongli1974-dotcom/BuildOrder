@@ -16,3 +16,8 @@ from app.models.migration_job import (  # noqa: F401
 from app.models.attachment import Attachment  # noqa: F401
 from app.models.audit import AuditLog  # noqa: F401
 from app.models.export import ExportJob  # noqa: F401
+from app.models.product import (  # noqa: F401
+    AiSuggestion, CatalogTemplate, ExportBatch, GenerationJob, GenerationJobItem,
+    OnboardingState, Plan, ProjectCatalog, QualityIssue, QualityRun, Subscription,
+    SubscriptionEvent,
+)

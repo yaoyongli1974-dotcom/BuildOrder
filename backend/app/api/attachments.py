@@ -80,6 +80,8 @@ async def upload_attachment(document_id: str, file: UploadFile = File(...), requ
     if not _content_matches_suffix(content, suffix):
         err(400, "FILE_CONTENT_MISMATCH", "文件内容与扩展名不一致，已拒绝上传")
     organization_service.check_quota(db, project.organization_id, "storage_bytes", len(content))
+    from app.services.billing_service import check_feature
+    check_feature(db, user, "max_storage_bytes", amount=len(content), project_id=project.id)
     try:
         rel, checksum = storage.save(content, file.filename or "attachment",
                                      f"attachments/{doc.project_id[:8]}")

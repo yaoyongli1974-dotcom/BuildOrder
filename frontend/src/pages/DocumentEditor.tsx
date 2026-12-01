@@ -28,6 +28,7 @@ import {
 import { useNavigate, useParams } from 'react-router-dom';
 import { documentsApi, categoriesApi } from '../api/documents';
 import { exportsApi, preferences } from '../api/misc';
+import { productApi } from '../api/product';
 import { ApiException, getErrorMessage } from '../api/client';
 import {
   EmptyState, ErrorState, LoadingState, PageHeader, StatusTag,
@@ -174,6 +175,10 @@ export function DocumentEditorPage() {
   const [selectedCategory, setSelectedCategory] = useState<string>();
   const [copyOpen, setCopyOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
+  const [aiOpen, setAiOpen] = useState(false);
+  const [aiSuggestions, setAiSuggestions] = useState<Array<Record<string, unknown>>>([]);
+  const aiMutation = useMutation({ mutationFn: () => productApi.aiSuggestions(doc?.project_id || '', id!), onSuccess: (rows) => { setAiSuggestions(rows); setAiOpen(true); } });
+  const acceptAi = useMutation({ mutationFn: (sid: string) => productApi.acceptAiSuggestion(doc!.project_id, sid), onSuccess: async () => { message.success('建议已写入，保存后生效'); setAiOpen(false); await queryClient.invalidateQueries({ queryKey: ['document', id] }); } });
   const [pdfUrl, setPdfUrl] = useState<string>();
   const [typeModalOpen, setTypeModalOpen] = useState(false);
   const [typeOptionsText, setTypeOptionsText] = useState('合格,不合格');
@@ -756,6 +761,25 @@ export function DocumentEditorPage() {
         }
       />
 
+      <Modal open={aiOpen} title="AI 填写建议（仅供参考，需人工采纳）" onCancel={() => setAiOpen(false)} footer={null}>
+        <Alert type="warning" showIcon style={{ marginBottom: 12 }}
+          message="建议来自本地规则与工程档案，不构成合规结论；采纳后会按当前版本写入资料。" />
+        <List
+          size="small"
+          dataSource={aiSuggestions}
+          locale={{ emptyText: '暂无可建议的空字段' }}
+          renderItem={(item) => (
+            <List.Item
+              actions={[<Button key="a" size="small" type="primary"
+                loading={acceptAi.isPending} onClick={() => acceptAi.mutate(String(item.id))}>采纳</Button>]}
+            >
+              <List.Item.Meta title={`${String(item.field)} → ${String(item.suggestion)}`}
+                description={`${String(item.rationale)}（来源：${String(item.source)}）`} />
+            </List.Item>
+          )}
+        />
+      </Modal>
+
       <div className="editor-page">
         <div className="editor-topbar">
           <div className="editor-title">
@@ -772,6 +796,7 @@ export function DocumentEditorPage() {
           <Button icon={<RedoOutlined />} disabled={!history.future.length} onClick={redo}>重做</Button>
           <Button icon={<ReloadOutlined />} loading={validateMutation.isPending} onClick={() => validateMutation.mutate()}>校验</Button>
           <Button icon={<FunctionOutlined />} disabled={!anchor || readonly} onClick={openFormulaEditor}>公式</Button>
+          <Button disabled={readonly} loading={aiMutation.isPending} onClick={() => aiMutation.mutate()}>AI 建议</Button>
           <Button onClick={() => { if (dirty) void doSave(); navigate(`/documents/${id}/migrate`); }}>模板迁移</Button>
           <Button icon={<FileTextOutlined />} onClick={async () => { if (dirty) await doSave(); navigate(`/documents/${id}/preview`); }}>预览</Button>
           <Button icon={<ReloadOutlined />} loading={validateMutation.isPending} onClick={() => void doExport('pdf', true)}>PDF 预览</Button>

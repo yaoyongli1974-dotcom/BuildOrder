@@ -1,4 +1,4 @@
-# 筑序 API 清单（v1.3）
+# 筑序 API 清单（v1.4）
 
 - 根路径：`/api/v1`（由 `API_PREFIX` 配置），健康检查 `/health` 不带前缀。
 - 认证：除注册、登录、健康检查、文档页面外，全部接口需要 `Authorization: Bearer <access_token>`。
@@ -278,3 +278,71 @@
 - 巡检在存储不可用时报告 `failed`，不会把全部附件误标 `missing`；`repair-missing` 会回正已恢复对象。
 - `GET /health/live` 仅表示进程存活；`GET /health/ready` 检查 DB + 存储；`GET /health/deps` 检查 DB/存储/任务积压与僵尸任务，任一异常返回 **503**。
 - `/metrics` 单进程最多 2000 条序列，超限聚合 `__overflow__`；标签值转义；未匹配路由聚合为 `<unmatched>`。
+
+## v1.4 工程工作台与产品能力
+
+### 工作台与目录
+
+| 方法 | 路径 | 说明 | 权限 |
+| --- | --- | --- | --- |
+| GET | `/projects/{id}/workbench` | 真实状态统计、完成率、分类统计、成员、待办、最近操作、质量汇总、目录引用 | 项目成员 |
+| GET | `/projects/{id}/template-usage` | 项目资料按模板/版本引用计数 | 项目成员 |
+| GET | `/catalogs` | 资料目录模板（每个 code 最新版） | 登录 |
+| POST | `/catalogs` | 创建目录模板草稿 | system_admin |
+| POST | `/catalogs/{id}/versions` | 新建目录版本 | system_admin |
+| POST | `/catalogs/{id}/publish` | 发布目录版本（同 code 旧发布版归档） | system_admin |
+| GET | `/projects/{id}/catalog` | 项目当前目录配置快照 | 项目成员 |
+| POST | `/projects/{id}/catalog/apply` | `{catalog_code, version?, mode: preview\|merge}` 应用目录；只新增/更新，不删除历史 | owner/editor |
+
+### 质量检查
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/projects/{id}/quality/check` | `{document_ids?, category_id?}`；单文档免费，批量/项目级需 `quality_advanced` |
+| GET | `/projects/{id}/quality/runs` | 检查历史 |
+| GET | `/projects/{id}/quality/runs/{run_id}` | 单次检查结果与问题 |
+| GET | `/projects/{id}/quality/issues?status=` | 质量问题列表 |
+| POST | `/projects/{id}/quality/issues/{issue_id}/resolve` | 标记问题已处理 |
+| GET | `/projects/{id}/quality/summary` | 未处理问题按严重度汇总（`open`） |
+
+规则版本 `1.4.0`；检查结果仅作编辑提示，不构成合规或法律结论。
+
+### 批量编制与批量导出
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/projects/{id}/generation-jobs` | `{template_version_id, count<=200, title_prefix?, title_start?, category_id?, common_data?, copy_from_document_id?, idempotency_key}` |
+| GET | `/projects/{id}/generation-jobs` | 任务列表 |
+| GET | `/projects/{id}/generation-jobs/{job_id}` | 任务与明细（失败原因） |
+| POST | `/projects/{id}/generation-jobs/{job_id}/retry` | 仅重试失败明细；无失败返回 422 `NOTHING_TO_RETRY` |
+| POST | `/projects/{id}/export-batches` | `{format: pdf\|xlsx, document_ids?, category_id?, status?}`，最多 500 份 |
+| GET | `/projects/{id}/export-batches` | 导出任务列表 |
+| GET | `/projects/{id}/export-batches/{batch_id}` | 任务详情与 manifest |
+| GET | `/projects/{id}/export-batches/{batch_id}/download` | 下载 ZIP（需 export 权限） |
+
+### 套餐权益与运营
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/billing/plans` | 套餐列表（默认 free/pro/team/enterprise，可配置） |
+| POST/PATCH | `/billing/plans`、`/billing/plans/{code}` | 套餐配置（system_admin） |
+| GET | `/billing/subscription?organization_id=` | 当前订阅；个人或组织维度 |
+| POST | `/billing/subscribe` | 变更套餐；不接真实支付 |
+| POST | `/billing/trial` | 开始试用（每账套一次） |
+| POST | `/billing/cancel` | 取消订阅；已有数据保留 |
+| GET | `/billing/entitlements` | 生效权益、限额与用量 |
+| GET | `/billing/usage` | 当前用量 |
+| GET | `/billing/events` | 订阅/试用变更记录 |
+| GET | `/onboarding`、POST `/onboarding/steps` | 六步新手引导（基于真实数据） |
+| GET | `/admin/analytics` | 运营统计（system_admin，含统计口径） |
+
+### AI 辅助（可插拔预留）
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| POST | `/projects/{id}/documents/{document_id}/ai-suggestions` | 生成字段建议（`local-rules`，需 `ai_suggestions` 权益） |
+| GET | `/projects/{id}/documents/{document_id}/ai-suggestions` | 建议列表与状态 |
+| POST | `/projects/{id}/ai-suggestions/{suggestion_id}/accept` | 人工采纳并写入资料（乐观锁） |
+| POST | `/projects/{id}/ai-suggestions/{suggestion_id}/reject` | 拒绝建议 |
+
+AI 输出始终为 `pending` 建议，未经人工采纳不会写入正式资料。
