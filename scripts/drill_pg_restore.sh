@@ -34,10 +34,10 @@ recreate_db "$SOURCE_DB"
   alembic upgrade head >/dev/null
   python - <<'PY'
 from app.core.database import SessionLocal
-from app.models.organization import Organization, OrganizationMember
+from app.models.organization import OrganizationMember
 from app.models.project import Project, ProjectMember
 from app.models.template import Template
-from app.models.user import User
+from app.models.user import Organization, User
 
 with SessionLocal() as s:
     users = [
