@@ -6,6 +6,7 @@ from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import err
+from app.models.review import TemplateReview
 from app.models.template import Template, TemplateVersion
 from app.schemas.template import TemplateCreate, ValidationResult, VersionCreate
 from app.services.formula_service import validate_formulas
@@ -299,6 +300,15 @@ def publish_version(db: Session, tpl: Template, ver: TemplateVersion, user,
             err(409, "REVIEW_REQUIRED", "模板必须完成审核批准后才能发布")
         if not tpl.approved_review_id or tpl.review_version_id != ver.id:
             err(409, "REVIEW_VERSION_MISMATCH", "审批绑定的模板版本与当前发布版本不一致")
+        # 不能只信任模板上的反规范化列：加载审核行做三方一致性断言。
+        review = db.execute(
+            select(TemplateReview).where(TemplateReview.id == tpl.approved_review_id)
+            .with_for_update().execution_options(populate_existing=True)
+        ).scalar_one_or_none()
+        if (not review or review.state != "approved"
+                or review.template_version_id != ver.id
+                or review.content_hash != tpl.approved_content_hash):
+            err(409, "REVIEW_VERSION_MISMATCH", "审批记录与当前版本不一致，请重新审批")
         if tpl.approved_content_hash != content_hash(ver):
             err(409, "REVIEW_CONTENT_CHANGED", "模板内容与审批快照不一致，请重新审批")
     _publish_in_session(db, tpl, ver)

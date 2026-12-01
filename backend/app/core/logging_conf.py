@@ -4,12 +4,30 @@ import re
 import sys
 
 
+SENSITIVE_KEY = (
+    r"(?:password|passwd|pwd|secret(?:[_-]?key)?|token|api[_-]?key|authorization|"
+    r"cookie|set-cookie|database_url|dsn|access[_-]?token|refresh[_-]?token|"
+    r"bootstrap[_-]?token|aws_secret_access_key|s3_secret_key)"
+)
 SENSITIVE_RE = re.compile(
-    r"(?i)\b(password|passwd|token|secret|authorization|api[_-]?key)\b\s*[=:]\s*[^\s,;]+")
+    rf"(?i)([A-Za-z0-9_-]*{SENSITIVE_KEY}[A-Za-z0-9_-]*)"
+    rf"(\s*[\"']?\s*[:=]\s*[\"']?)([^\s\"',;}}]+)")
+AUTH_HEADER_RE = re.compile(
+    r"(?i)((?:authorization|proxy-authorization|cookie|set-cookie)\s*[\"']?\s*[:=]\s*)"
+    r"([^\r\n,;}]+)")
+BEARER_RE = re.compile(r"(?i)\b(Bearer\s+)[A-Za-z0-9._\-]+")
+URL_USERINFO_RE = re.compile(r"(?i)(://[^:/@\s]+:)[^@\s]+(@)")
 
 
 def redact(text: str) -> str:
-    return SENSITIVE_RE.sub(lambda m: f"{m.group(1)}=***", text)
+    if not text:
+        return text
+    # 认证头/ Cookie 的值可能包含空格（如 Bearer 前缀），先整段抹除。
+    text = AUTH_HEADER_RE.sub(lambda m: f"{m.group(1)}***", text)
+    text = SENSITIVE_RE.sub(lambda m: f"{m.group(1)}{m.group(2)}***", text)
+    text = BEARER_RE.sub(lambda m: f"{m.group(1)}***", text)
+    # 数据库/对象存储 URL 中的 userinfo 密码。
+    return URL_USERINFO_RE.sub(lambda m: f"{m.group(1)}***{m.group(2)}", text)
 
 
 class RidFilter(logging.Filter):

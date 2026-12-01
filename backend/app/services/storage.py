@@ -16,10 +16,35 @@ from pathlib import Path
 from typing import Iterable, Protocol
 
 from app.core.config import settings
-from app.core.errors import err
 
 SAFE_NAME = re.compile(r"[^A-Za-z0-9._\-\u4e00-\u9fff]")
 SAFE_SUBDIR = re.compile(r"[^A-Za-z0-9_\-/]")
+
+# 对象不存在与存储后端不可用必须区分：前者是业务 404，后者是 503，
+# 绝不能被巡检误判为“附件缺失”。
+NOT_FOUND_CODES = {"404", "NoSuchKey", "NotFound", "NoSuchVersion"}
+UNAVAILABLE_CODES = {
+    "403", "AccessDenied", "InvalidAccessKeyId", "SignatureDoesNotMatch",
+    "ExpiredToken", "InvalidToken", "RequestTimeout", "SlowDown",
+    "InternalError", "ServiceUnavailable", "Throttling", "RequestTimeTooSkewed",
+}
+
+
+class StorageNotFound(FileNotFoundError):
+    """对象不存在（HTTP 404 语义）。"""
+
+
+class StorageUnavailable(RuntimeError):
+    """存储后端不可用、凭据错误、超时或权限不足（HTTP 503 语义）。"""
+
+
+def _raise_s3_error(exc: Exception, relative: str) -> None:
+    response = getattr(exc, "response", None) or {}
+    code = str((response.get("Error") or {}).get("Code") or "")
+    if code in NOT_FOUND_CODES:
+        raise StorageNotFound(relative) from exc
+    # 其余 ClientError（403/签名/限流/5xx）以及网络/超时异常一律视为后端不可用。
+    raise StorageUnavailable(f"{code or type(exc).__name__}: {relative}") from exc
 
 
 def safe_filename(filename: str) -> str:
@@ -53,22 +78,26 @@ class LocalStorage:
     def _target(self, relative: str) -> Path:
         target = (self.root / relative).resolve()
         if not str(target).startswith(str(self.root) + "/") and target != self.root:
-            err(400, "UNSAFE_PATH", "文件路径不安全")
+            raise StorageUnavailable(f"unsafe relative path: {relative[:120]}")
         return target
 
     def save(self, content: bytes, filename: str, subdir: str = "misc") -> tuple[str, str]:
+        import os
         rel = safe_relative(subdir, filename)
         target = self._target(rel)
         target.parent.mkdir(parents=True, exist_ok=True)
         tmp = target.with_suffix(target.suffix + ".part")
-        tmp.write_bytes(content)
+        with open(tmp, "wb") as fh:
+            fh.write(content)
+            fh.flush()
+            os.fsync(fh.fileno())
         tmp.replace(target)
         return rel, hashlib.sha256(content).hexdigest()
 
     def path_for(self, relative: str) -> Path:
         target = self._target(relative)
         if not target.is_file():
-            err(404, "FILE_NOT_FOUND", "文件不存在")
+            raise StorageNotFound(relative)
         return target
 
     def read(self, relative: str) -> bytes:
@@ -114,32 +143,49 @@ class S3Storage:
         )
 
     def save(self, content: bytes, filename: str, subdir: str = "misc") -> tuple[str, str]:
+        import mimetypes
         rel = safe_relative(subdir, filename)
-        self.client.put_object(Bucket=self.bucket, Key=rel, Body=content)
+        extra = {
+            "ContentType": mimetypes.guess_type(filename)[0] or "application/octet-stream",
+        }
+        if settings.S3_SERVER_SIDE_ENCRYPTION:
+            extra["ServerSideEncryption"] = settings.S3_SERVER_SIDE_ENCRYPTION
+        # boto3/botocore 自带标准重试与超时；显式元数据便于对象审计。
+        self.client.put_object(
+            Bucket=self.bucket, Key=rel, Body=content,
+            Metadata={"sha256": hashlib.sha256(content).hexdigest()},
+            **extra)
         return rel, hashlib.sha256(content).hexdigest()
 
     def read(self, relative: str) -> bytes:
         try:
             return self.client.get_object(Bucket=self.bucket, Key=relative)["Body"].read()
-        except Exception:
-            err(404, "FILE_NOT_FOUND", "文件不存在")
+        except Exception as exc:
+            _raise_s3_error(exc, relative)
 
     def delete(self, relative: str) -> None:
-        self.client.delete_object(Bucket=self.bucket, Key=relative)
+        try:
+            self.client.delete_object(Bucket=self.bucket, Key=relative)
+        except Exception as exc:
+            _raise_s3_error(exc, relative)
 
     def exists(self, relative: str) -> bool:
         try:
             self.client.head_object(Bucket=self.bucket, Key=relative)
             return True
-        except Exception:
-            return False
+        except Exception as exc:
+            response = getattr(exc, "response", None) or {}
+            code = str((response.get("Error") or {}).get("Code") or "")
+            if code in NOT_FOUND_CODES:
+                return False
+            raise StorageUnavailable(f"{code or type(exc).__name__}: {relative}") from exc
 
     def size(self, relative: str) -> int:
         try:
             return int(self.client.head_object(
                 Bucket=self.bucket, Key=relative)["ContentLength"])
-        except Exception:
-            err(404, "FILE_NOT_FOUND", "文件不存在")
+        except Exception as exc:
+            _raise_s3_error(exc, relative)
 
     def iter_files(self) -> Iterable[str]:
         token = None
@@ -158,20 +204,41 @@ class S3Storage:
         """对象存储下载/导出需要本地文件：按需物化到受控临时目录。"""
         suffix = Path(relative).suffix
         fd, path = tempfile.mkstemp(prefix="zhuxu-object-", suffix=suffix)
-        with open(fd, "wb") as fh:
-            fh.write(self.read(relative))
+        try:
+            with open(fd, "wb") as fh:
+                fh.write(self.read(relative))
+        except Exception:
+            Path(path).unlink(missing_ok=True)
+            raise
         return Path(path)
 
 
 class StorageManager:
-    """统一存储门面；保持 v1.2 `storage.save/read/delete/path_for` 兼容。"""
+    """统一存储门面；保持 v1.2 `storage.save/read/delete/path_for` 兼容。
+
+    后端延迟初始化：S3 配置缺失/凭据错误不应在 import 阶段导致整个应用无法
+    启动；首次使用或健康检查时再暴露可用性问题。
+    """
 
     def __init__(self):
         backend = (settings.STORAGE_BACKEND or "local").lower()
-        self.backend: StorageBackend = S3Storage() if backend == "s3" else LocalStorage()
-        self.name = self.backend.name
-        if self.name == "local":
-            self.root = getattr(self.backend, "root", None)
+        self._backend_name = "s3" if backend == "s3" else "local"
+        self._backend: StorageBackend | None = None
+        if self._backend_name == "local":
+            self.root = Path(settings.UPLOAD_DIR).resolve()
+            self.root.mkdir(parents=True, exist_ok=True)
+
+    @property
+    def backend(self) -> StorageBackend:
+        if self._backend is None:
+            self._backend = S3Storage() if self._backend_name == "s3" else LocalStorage()
+            if self.name == "local":
+                self.root = getattr(self._backend, "root", None)
+        return self._backend
+
+    @property
+    def name(self) -> str:
+        return self._backend_name
 
     def save(self, content: bytes, filename: str, subdir: str = "misc") -> tuple[str, str]:
         return self.backend.save(content, filename, subdir)
@@ -201,10 +268,11 @@ class StorageManager:
 
     def healthcheck(self) -> bool:
         try:
+            backend = self.backend
             if self.name == "s3":
-                self.backend.client.list_objects_v2(Bucket=self.backend.bucket, MaxKeys=1)  # type: ignore[attr-defined]
+                backend.client.head_bucket(Bucket=backend.bucket)  # type: ignore[attr-defined]
                 return True
-            root = getattr(self.backend, "root", None)
+            root = getattr(backend, "root", None)
             if root is None:
                 return False
             root.mkdir(parents=True, exist_ok=True)

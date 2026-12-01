@@ -17,7 +17,7 @@ from app.models.project import Project
 from app.models.template import Template, TemplateVersion
 from app.models.user import User
 from app.services import migration_service
-from app.services.permission import check_project_access
+from app.services.permission import check_project_access, check_project_writable
 
 MAX_JOB_DOCUMENTS = 500
 MAX_ITEM_ATTEMPTS = 3
@@ -44,8 +44,12 @@ def assess_batch(db: Session, user, project_id: str, target_version_id: str,
     if len(docs) > MAX_JOB_DOCUMENTS:
         err(422, "BATCH_TOO_LARGE", f"单次评估最多 {MAX_JOB_DOCUMENTS} 份资料")
     target = db.get(TemplateVersion, target_version_id)
-    if not target:
-        err(404, "TARGET_VERSION_UNAVAILABLE", "目标模板版本不存在")
+    if not target or target.status not in {"published", "active"}:
+        err(404, "TARGET_VERSION_UNAVAILABLE", "目标模板版本不存在或未发布")
+    from app.services.template_service import can_view_template
+    target_tpl = db.get(Template, target.template_id)
+    if not target_tpl or not can_view_template(target_tpl, user, db):
+        err(404, "TARGET_VERSION_UNAVAILABLE", "目标模板版本不存在或未发布")
 
     items: list[dict] = []
     summary = {
@@ -138,15 +142,23 @@ def create_job(db: Session, user, project_id: str, target_version_id: str,
                idempotency_key: str | None = None, timeout_seconds: int = 1800,
                request=None) -> MigrationJob:
     project = check_project_access(db, user, project_id, "editor")
+    check_project_writable(project, user)
     if idempotency_key:
         existing = db.execute(select(MigrationJob).where(
             MigrationJob.idempotency_key == idempotency_key)).scalar_one_or_none()
         if existing:
             if existing.project_id != project_id:
                 err(409, "IDEMPOTENCY_KEY_CONFLICT", "幂等键已被其他工程使用")
+            if existing.target_template_version_id != target_version_id:
+                err(409, "IDEMPOTENCY_KEY_CONFLICT", "幂等键已用于不同的目标版本")
             return existing
     target = db.get(TemplateVersion, target_version_id)
     if not target or target.status not in {"published", "active"}:
+        err(404, "TARGET_VERSION_UNAVAILABLE", "目标模板版本未发布")
+    from app.services.template_service import can_view_template
+    target_tpl = db.get(Template, target.template_id)
+    if not target_tpl or not can_view_template(target_tpl, user, db):
+        # 不泄露私有模板/版本是否存在。
         err(404, "TARGET_VERSION_UNAVAILABLE", "目标模板版本未发布")
     docs = _load_documents(db, project_id, document_ids)
     if document_ids and len(docs) != len(set(document_ids)):
@@ -193,6 +205,7 @@ def _claim_job(db: Session, job_id: str) -> MigrationJob | None:
     result = db.execute(
         update(MigrationJob).where(
             MigrationJob.id == job_id,
+            MigrationJob.cancel_requested.is_(False),
             or_(
                 MigrationJob.status.in_(["queued", "failed", "partial_failed"]),
                 and_(MigrationJob.status == "running",
@@ -265,6 +278,13 @@ def execute_job(job_id: str) -> MigrationJob:
                 break
             if job.status == "cancelled":
                 break
+            if (job.started_at and _now() > job.started_at + timedelta(
+                    seconds=job.timeout_seconds or 1800)):
+                job.status = "partial_failed"
+                job.error = "任务执行超过时限，已停止并可恢复"
+                job.finished_at = _now()
+                session.commit()
+                break
             claimed = session.execute(
                 update(MigrationJobItem).where(
                     MigrationJobItem.id == item_id,
@@ -278,6 +298,10 @@ def execute_job(job_id: str) -> MigrationJob:
                 continue
             session.commit()
             item = session.get(MigrationJobItem, item_id)
+            if item is None:
+                # 资料/明细在任务执行中被级联删除：跳过，不让整单崩溃。
+                session.rollback()
+                continue
             doc = session.get(Document, item.document_id)
             if not doc:
                 item.status = "failed"
@@ -304,12 +328,18 @@ def execute_job(job_id: str) -> MigrationJob:
                         session, user, doc, job.target_template_version_id,
                         job.mapping, item.document_version,
                         f"批量迁移任务 {job.id}", request=None)
-                    item.status = "succeeded"
-                    item.result = {
-                        "migration_id": migration.id,
-                        "target_template_version_id": migration.target_template_version_id,
-                        "target_data_version": migration.target_data_version,
-                    }
+                    current = session.get(MigrationJob, job_id)
+                    if current and current.cancel_requested:
+                        # 取消与最后一项完成竞争：以取消请求为准，不把已取消任务翻成成功。
+                        item.status = "cancelled"
+                        item.result = {"migration_id": migration.id, "cancelled": True}
+                    else:
+                        item.status = "succeeded"
+                        item.result = {
+                            "migration_id": migration.id,
+                            "target_template_version_id": migration.target_template_version_id,
+                            "target_data_version": migration.target_data_version,
+                        }
                     item.finished_at = _now()
                     session.add(item)
                 except ApiError as exc:
@@ -377,30 +407,40 @@ def execute_job(job_id: str) -> MigrationJob:
 
 
 def retry_job(db: Session, user, job_id: str, request=None) -> MigrationJob:
+    from app.core.config import settings
     job = db.get(MigrationJob, job_id)
     if not job:
         err(404, "MIGRATION_JOB_NOT_FOUND", "迁移任务不存在")
-    check_project_access(db, user, job.project_id, "editor")
-    if job.status == "running" and job.heartbeat_at and job.heartbeat_at > _now() - timedelta(seconds=60):
+    project = check_project_access(db, user, job.project_id, "editor")
+    check_project_writable(project, user)
+    if (job.status == "running" and job.heartbeat_at
+            and job.heartbeat_at > _now() - timedelta(minutes=settings.JOB_STALE_MINUTES)):
         err(409, "JOB_RUNNING", "任务正在执行，不能重试")
     items = db.execute(select(MigrationJobItem).where(
         MigrationJobItem.job_id == job.id,
-        MigrationJobItem.status.in_(["failed", "conflict", "cancelled"]))).scalars().all()
+        MigrationJobItem.status.in_(["failed", "conflict", "cancelled", "running"]))).scalars().all()
+    retried = 0
+    exhausted = 0
     for item in items:
         if item.attempt_count >= MAX_ITEM_ATTEMPTS:
-            err(409, "RETRY_EXHAUSTED", "部分资料重试次数已达上限，请重新创建任务")
+            # 单个毒项不阻断其他资料的重试；保留其失败状态，统计中可见。
+            exhausted += 1
+            continue
         item.status = "pending"
         item.error_code = ""
         item.error_message = ""
         item.finished_at = None
         db.add(item)
+        retried += 1
+    if retried == 0:
+        err(409, "RETRY_EXHAUSTED", "没有可重试的资料（均已达到重试上限）")
     job.status = "queued"
     job.cancel_requested = False
     job.finished_at = None
     job.error = ""
     db.add(job)
     record_audit(db, request, "migration.job_retry", "migration_job", job.id,
-                 job.project_id, summary={"retried": len(items)})
+                 job.project_id, summary={"retried": retried, "exhausted": exhausted})
     db.commit()
     db.refresh(job)
     return job
@@ -410,7 +450,8 @@ def cancel_job(db: Session, user, job_id: str, request=None) -> MigrationJob:
     job = db.get(MigrationJob, job_id)
     if not job:
         err(404, "MIGRATION_JOB_NOT_FOUND", "迁移任务不存在")
-    check_project_access(db, user, job.project_id, "editor")
+    project = check_project_access(db, user, job.project_id, "editor")
+    check_project_writable(project, user)
     if job.status in {"completed", "failed"}:
         err(409, "JOB_FINISHED", "任务已结束，不能取消")
     job.cancel_requested = True
@@ -467,8 +508,26 @@ def job_detail(db: Session, job: MigrationJob, item_page: int = 1,
 
 
 def stale_jobs(db: Session) -> list[MigrationJob]:
+    from app.core.config import settings
     now = _now()
+    cutoff = now - timedelta(minutes=settings.JOB_STALE_MINUTES)
     return list(db.execute(select(MigrationJob).where(
         MigrationJob.status.in_(["queued", "running"]),
         or_(MigrationJob.heartbeat_at.is_(None),
-            MigrationJob.heartbeat_at < now - timedelta(minutes=5)))).scalars())
+            MigrationJob.heartbeat_at < cutoff))).scalars())
+
+
+def requeue_stale(db: Session, job_id: str) -> bool:
+    """原子地把长期无心跳的任务重新排队，保证多实例 recover 只有一个成功。"""
+    from app.core.config import settings
+    now = _now()
+    cutoff = now - timedelta(minutes=settings.JOB_STALE_MINUTES)
+    result = db.execute(update(MigrationJob).where(
+        MigrationJob.id == job_id,
+        MigrationJob.status.in_(["queued", "running"]),
+        MigrationJob.cancel_requested.is_(False),
+        or_(MigrationJob.heartbeat_at.is_(None),
+            MigrationJob.heartbeat_at < cutoff),
+    ).values(status="queued", heartbeat_at=now, error=""))
+    db.commit()
+    return result.rowcount == 1

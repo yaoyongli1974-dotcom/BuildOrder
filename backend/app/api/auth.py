@@ -45,9 +45,22 @@ def me(user=Depends(get_current_user)):
 def list_users(search: str = "", limit: int = 20, db: Session = Depends(get_db),
                user=Depends(get_current_user)):
     from sqlalchemy import or_, select
-    from app.models.user import User
+    from app.models.organization import OrganizationMember
+    from app.models.user import Organization, User
     limit = max(1, min(limit, 50))
     q = select(User).where(User.is_active.is_(True))
+    if user.role != "system_admin":
+        # 仅允许检索与自己同属活跃组织的用户，避免跨租户用户目录与邮箱枚举。
+        my_orgs = select(OrganizationMember.organization_id).join(
+            Organization, Organization.id == OrganizationMember.organization_id,
+        ).where(
+            OrganizationMember.user_id == user.id,
+            OrganizationMember.status == "active",
+            Organization.status == "active")
+        shared = select(OrganizationMember.user_id).where(
+            OrganizationMember.organization_id.in_(my_orgs),
+            OrganizationMember.status == "active")
+        q = q.where(User.id.in_(shared))
     if search:
         term = f"%{search}%"
         q = q.where(or_(User.username.like(term), User.full_name.like(term),

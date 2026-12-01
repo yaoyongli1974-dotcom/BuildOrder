@@ -5,7 +5,7 @@ import hashlib
 import secrets
 from datetime import timedelta
 
-from sqlalchemy import func, select
+from sqlalchemy import func, select, update
 from sqlalchemy.orm import Session
 
 from app.core.base import utcnow
@@ -24,10 +24,14 @@ ORG_RANK = {"viewer": 1, "member": 2, "admin": 3, "owner": 4}
 def org_role(db: Session, user, organization_id: str) -> str | None:
     if user.role == "system_admin":
         return "system_admin"
-    row = db.execute(select(OrganizationMember).where(
+    row = db.execute(select(OrganizationMember).join(
+        Organization, Organization.id == OrganizationMember.organization_id,
+    ).where(
         OrganizationMember.organization_id == organization_id,
         OrganizationMember.user_id == user.id,
-        OrganizationMember.status == "active")).scalar_one_or_none()
+        OrganizationMember.status == "active",
+        Organization.status == "active",
+    )).scalar_one_or_none()
     return row.role if row else None
 
 
@@ -87,15 +91,24 @@ def add_member(db: Session, admin, organization_id: str, user_id: str, role: str
     target = db.get(User, user_id)
     if not target or not target.is_active:
         err(404, "USER_NOT_FOUND", "用户不存在或已停用")
+    # 锁组织行，串行化成员配额检查与成员写入，避免并发超额。
+    db.execute(select(Organization.id).where(
+        Organization.id == organization_id).with_for_update()).scalar_one()
     check_quota(db, organization_id, "users")
     existing = db.execute(select(OrganizationMember).where(
         OrganizationMember.organization_id == organization_id,
         OrganizationMember.user_id == user_id)).scalar_one_or_none()
+    caller_role = org_role(db, admin, organization_id)
+    if role == "owner" and caller_role not in {"owner", "system_admin"}:
+        err(403, "ORG_OWNER_REQUIRED", "仅组织所有者可授予所有者角色")
     if existing:
         if existing.status == "removed":
             existing.status = "active"
             existing.role = role
             existing.joined_at = utcnow()
+            # 复活成员必须清除旧邀请凭据，避免历史令牌重新生效。
+            existing.invitation_token_hash = ""
+            existing.invitation_expires_at = None
             db.add(existing)
             db.commit()
             return existing, None
@@ -117,17 +130,28 @@ def add_member(db: Session, admin, organization_id: str, user_id: str, role: str
 def accept_invitation(db: Session, user, token: str) -> OrganizationMember:
     digest = hashlib.sha256(token.encode()).hexdigest()
     member = db.execute(select(OrganizationMember).where(
-        OrganizationMember.invitation_token_hash == digest)).scalar_one_or_none()
-    if not member or not member.invitation_expires_at or member.invitation_expires_at < utcnow():
+        OrganizationMember.invitation_token_hash == digest)
+        .with_for_update()).scalar_one_or_none()
+    # 撤销/暂停/移除后必须立即失效：只有仍处于 invited 的成员才能接受邀请。
+    if (not member or member.status != "invited"
+            or not member.invitation_expires_at
+            or member.invitation_expires_at < utcnow()):
         err(404, "INVITATION_INVALID", "邀请不存在或已过期")
     if member.user_id != user.id:
         err(403, "INVITATION_FORBIDDEN", "该邀请不属于当前用户")
-    member.status = "active"
-    member.joined_at = utcnow()
-    member.invitation_token_hash = ""
-    member.invitation_expires_at = None
-    db.add(member)
+    # 条件 UPDATE 让“并发接受同一邀请”只有一个事务成功；不能只依赖读后写。
+    now = utcnow()
+    result = db.execute(update(OrganizationMember).where(
+        OrganizationMember.id == member.id,
+        OrganizationMember.status == "invited",
+        OrganizationMember.invitation_token_hash == digest,
+    ).values(status="active", joined_at=now, invitation_token_hash="",
+             invitation_expires_at=None))
+    if result.rowcount != 1:
+        db.rollback()
+        err(409, "INVITATION_ALREADY_ACCEPTED", "邀请已被接受或已失效")
     db.commit()
+    db.expire(member)
     db.refresh(member)
     return member
 
@@ -150,9 +174,21 @@ def update_member(db: Session, admin, organization_id: str, member_id: str,
     check_org_access(db, admin, organization_id, "admin")
     if role not in ORG_ROLES or status not in MEMBER_STATES:
         err(422, "INVALID_MEMBER_UPDATE", "角色或状态无效")
+    # 锁组织行，使“最后一名 owner”校验与写入在同一临界区，避免并发降级竞态。
+    db.execute(select(Organization.id).where(
+        Organization.id == organization_id).with_for_update()).scalar_one()
     member = db.get(OrganizationMember, member_id)
     if not member or member.organization_id != organization_id:
         err(404, "ORGANIZATION_MEMBER_NOT_FOUND", "组织成员不存在")
+    caller_role = org_role(db, admin, organization_id)
+    if caller_role != "system_admin":
+        caller_rank = ORG_RANK.get(caller_role or "", 0)
+        # 不允许越级授予/修改：admin 不能把自己或他人提升为 owner，也不能
+        # 修改/降级 owner。
+        if caller_rank < ORG_RANK.get(member.role, 99):
+            err(403, "ORG_ROLE_ESCALATION", "不能修改高于自身角色的组织成员")
+        if caller_rank < ORG_RANK.get(role, 99):
+            err(403, "ORG_ROLE_ESCALATION", "不能授予高于自身角色的组织角色")
     if member.role == "owner" and (role != "owner" or status != "active"):
         owners = db.execute(select(func.count(OrganizationMember.id)).where(
             OrganizationMember.organization_id == organization_id,
@@ -161,6 +197,10 @@ def update_member(db: Session, admin, organization_id: str, member_id: str,
         if owners <= 1:
             err(409, "LAST_ORGANIZATION_OWNER", "组织必须至少保留一名所有者")
     member.role, member.status = role, status
+    if status in {"suspended", "removed"}:
+        # 撤销成员时同步吊销未接受的邀请凭据。
+        member.invitation_token_hash = ""
+        member.invitation_expires_at = None
     db.add(member)
     db.commit()
     db.refresh(member)

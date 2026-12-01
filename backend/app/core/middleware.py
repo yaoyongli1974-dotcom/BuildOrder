@@ -20,7 +20,10 @@ _NUM_RE = re.compile(r"/\d+")
 
 def _metric_path(request: Request) -> str:
     route = request.scope.get("route")
-    path = getattr(route, "path", None) or request.url.path
+    if route is None:
+        # 未匹配路由统一聚合，防止随机 404 路径制造无限时间序列。
+        return "<unmatched>"
+    path = getattr(route, "path", None) or "<unmatched>"
     path = _UUID_RE.sub(":id", path)
     return _NUM_RE.sub("/:n", path)
 
@@ -28,6 +31,8 @@ def _metric_path(request: Request) -> str:
 class RequestContextMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         rid = request.headers.get("X-Request-ID") or str(uuid.uuid4())
+        # 请求 ID 会写入审计表与日志：限制长度和字符集，避免超长值或注入。
+        rid = re.sub(r"[^A-Za-z0-9._-]", "", rid)[:128] or str(uuid.uuid4())
         token = request_id_var.set(rid)
         try:
             response = await call_next(request)
@@ -46,9 +51,18 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         self._limit = settings.RATE_LIMIT_PER_MINUTE
 
     async def dispatch(self, request: Request, call_next):
-        if request.url.path in {"/health", "/docs", "/openapi.json", "/redoc"}:
+        if (request.url.path in {"/health", "/metrics"}
+                or request.url.path.startswith("/health/")
+                or request.url.path in {"/docs", "/openapi.json", "/redoc"}):
             return await call_next(request)
         ip = request.client.host if request.client else "unknown"
+        if settings.TRUST_PROXY_HEADERS:
+            forwarded = request.headers.get("x-forwarded-for") or request.headers.get("x-real-ip")
+            if forwarded:
+                ip = forwarded.split(",")[0].strip() or ip
+        # 有界 key 集合：避免伪造来源/海量 IP 造成内存无限增长。
+        if ip not in self._hits and len(self._hits) >= 10000:
+            ip = "__overflow__"
         now = time.monotonic()
         q = self._hits[ip]
         while q and q[0] <= now - 60:

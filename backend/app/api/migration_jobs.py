@@ -9,8 +9,9 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.errors import err
 from app.models.migration_job import MigrationJob
+from app.models.project import Project
 from app.services import migration_job_service
-from app.services.permission import check_project_access
+from app.services.permission import check_project_access, check_project_writable
 
 router = APIRouter(tags=["批量迁移"])
 
@@ -81,6 +82,7 @@ def get_job(job_id: str, item_page: int = 1, item_page_size: int = 50,
     if not job:
         err(404, "MIGRATION_JOB_NOT_FOUND", "迁移任务不存在")
     check_project_access(db, user, job.project_id)
+    item_page = max(1, item_page)
     item_page_size = max(1, min(item_page_size, 200))
     return migration_job_service.job_detail(db, job, item_page, item_page_size)
 
@@ -92,6 +94,8 @@ def run_job(job_id: str, background: bool = False, db: Session = Depends(get_db)
     if not job:
         err(404, "MIGRATION_JOB_NOT_FOUND", "迁移任务不存在")
     check_project_access(db, user, job.project_id, "editor")
+    project = db.get(Project, job.project_id)
+    check_project_writable(project, user)
     if background and background_tasks is not None:
         background_tasks.add_task(migration_job_service.execute_job, job.id)
         return {"job": _job_dict(job), "scheduled": True}

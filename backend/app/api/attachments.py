@@ -15,7 +15,9 @@ from app.models.attachment import Attachment
 from app.schemas.attachment import AttachmentOut
 from app.schemas.common import MessageOut
 from app.services.permission import get_document_access, check_project_writable
-from app.services.storage import storage
+from app.services.storage import (
+    StorageNotFound, StorageUnavailable, storage,
+)
 from app.services import organization_service
 
 router = APIRouter(tags=["附件"])
@@ -78,7 +80,11 @@ async def upload_attachment(document_id: str, file: UploadFile = File(...), requ
     if not _content_matches_suffix(content, suffix):
         err(400, "FILE_CONTENT_MISMATCH", "文件内容与扩展名不一致，已拒绝上传")
     organization_service.check_quota(db, project.organization_id, "storage_bytes", len(content))
-    rel, checksum = storage.save(content, file.filename or "attachment", f"attachments/{doc.project_id[:8]}")
+    try:
+        rel, checksum = storage.save(content, file.filename or "attachment",
+                                     f"attachments/{doc.project_id[:8]}")
+    except StorageUnavailable as exc:
+        err(503, "STORAGE_UNAVAILABLE", f"存储后端不可用: {str(exc)[:120]}")
     att = Attachment(
         project_id=doc.project_id, document_id=doc.id,
         original_name=Path(file.filename or "attachment").name,
@@ -93,7 +99,16 @@ async def upload_attachment(document_id: str, file: UploadFile = File(...), requ
         {"attachment_id": att.id})
     record_audit(db, request, "attachment.upload", "attachment", att.id, doc.project_id,
                  {"filename": att.original_name, "size": att.size})
-    db.commit()
+    try:
+        db.commit()
+    except Exception:
+        # 数据库事务失败必须补偿已写入的对象，避免产生无归属的孤儿文件。
+        db.rollback()
+        try:
+            storage.delete(rel)
+        except Exception:
+            pass
+        raise
     db.refresh(att)
     return AttachmentOut.model_validate(att)
 
@@ -113,9 +128,16 @@ def download_attachment(attachment_id: str, db: Session = Depends(get_db), user=
         err(404, "ATTACHMENT_NOT_FOUND", "附件不存在")
     from app.services.permission import check_project_access
     check_project_access(db, user, att.project_id)
-    if att.storage_status == "missing" or not storage.exists(att.relative_path):
+    if att.storage_status in {"missing", "corrupt", "mismatch"}:
+        err(404, "ATTACHMENT_FILE_MISSING", "附件文件缺失或损坏，请从备份恢复或重新上传")
+    try:
+        if not storage.exists(att.relative_path):
+            err(404, "ATTACHMENT_FILE_MISSING", "附件文件缺失，请从备份恢复或重新上传")
+        path = storage.path_for(att.relative_path)
+    except StorageUnavailable as exc:
+        err(503, "STORAGE_UNAVAILABLE", f"存储后端不可用: {str(exc)[:120]}")
+    except StorageNotFound:
         err(404, "ATTACHMENT_FILE_MISSING", "附件文件缺失，请从备份恢复或重新上传")
-    path = storage.path_for(att.relative_path)
     from starlette.background import BackgroundTask
     return FileResponse(path, filename=att.original_name, media_type=att.content_type,
                         background=BackgroundTask(storage.discard_materialized, path))
@@ -124,18 +146,25 @@ def download_attachment(attachment_id: str, db: Session = Depends(get_db), user=
 @router.delete("/attachments/{attachment_id}", response_model=MessageOut, summary="删除附件（审计）")
 def delete_attachment(attachment_id: str, request: Request, db: Session = Depends(get_db),
                       user=Depends(get_current_user)):
-    att = db.get(Attachment, attachment_id)
+    import logging
+    att = db.execute(select(Attachment).where(
+        Attachment.id == attachment_id).with_for_update()).scalar_one_or_none()
     if not att:
         err(404, "ATTACHMENT_NOT_FOUND", "附件不存在")
     from app.services.permission import check_project_access
-    check_project_access(db, user, att.project_id, "editor")
+    project = check_project_access(db, user, att.project_id, "editor")
+    check_project_writable(project, user)
     record_audit(db, request, "attachment.delete", "attachment", att.id, att.project_id,
                  {"filename": att.original_name})
-    try:
-        storage.delete(att.relative_path)
-    except Exception:
-        # 文件已缺失时仍允许清理数据库引用，避免永久卡死；审计保留删除动作。
-        pass
+    rel = att.relative_path
+    # 先提交数据库删除，再删除对象：DB 失败时对象仍可重试清理；
+    # 对象删除失败只留下可被巡检识别的孤儿，不会出现“记录在、文件已删”的坏读。
     db.delete(att)
     db.commit()
+    try:
+        storage.delete(rel)
+    except (StorageNotFound, StorageUnavailable) as exc:
+        logging.getLogger("zhuxu").warning(
+            "attachment.delete storage cleanup deferred attachment=%s error=%s",
+            attachment_id, type(exc).__name__)
     return MessageOut(message="附件已删除")

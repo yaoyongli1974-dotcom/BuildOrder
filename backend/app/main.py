@@ -21,8 +21,10 @@ setup_logging()
 
 @asynccontextmanager
 async def lifespan(app: FastAPI):
-    # 开发引导：幂等创建表；生产仍以 alembic upgrade head 为准
-    init_db()
+    # 仅开发/测试环境允许自动建表；生产必须由 alembic upgrade head 管理，
+    # 否则 create_all 会绕过 alembic_version 并制造 schema 漂移。
+    if settings.ENVIRONMENT != "production":
+        init_db()
     yield
 
 
@@ -86,8 +88,11 @@ def health_ready():
 
 
 @app.get("/health/deps", tags=["运维"], summary="依赖健康检查（不泄漏配置）")
-def health_deps(db=None):
-    from sqlalchemy import func, select, text
+def health_deps():
+    from datetime import timedelta
+    from sqlalchemy import func, or_, select, text
+    from app.core.base import utcnow
+    from app.core.config import settings as _settings
     from app.core.database import SessionLocal, engine
     from app.models.migration_job import MigrationJob
     from app.services.storage import storage
@@ -107,10 +112,22 @@ def health_deps(db=None):
         with SessionLocal() as session:
             running = session.execute(select(func.count(MigrationJob.id)).where(
                 MigrationJob.status.in_(["queued", "running"]))).scalar_one()
-            result["tasks"] = {"ok": True, "running": int(running), "stale": 0}
+            queued = session.execute(select(func.count(MigrationJob.id)).where(
+                MigrationJob.status == "queued")).scalar_one()
+            cutoff = utcnow() - timedelta(minutes=_settings.JOB_STALE_MINUTES)
+            stale = session.execute(select(func.count(MigrationJob.id)).where(
+                MigrationJob.status == "running",
+                or_(MigrationJob.heartbeat_at.is_(None),
+                    MigrationJob.heartbeat_at < cutoff))).scalar_one()
+            result["tasks"] = {"ok": int(stale) == 0, "running": int(running),
+                               "queued": int(queued), "stale": int(stale)}
     except Exception:
         result["tasks"] = {"ok": False}
-    return result
+    healthy = (result["database"]["ok"] and result["storage"]["ok"]
+               and result["tasks"]["ok"])
+    from fastapi.responses import JSONResponse
+    return JSONResponse(status_code=200 if healthy else 503,
+                        content={"status": "ok" if healthy else "degraded", **result})
 
 
 @app.get("/metrics", tags=["运维"], summary="Prometheus 指标")

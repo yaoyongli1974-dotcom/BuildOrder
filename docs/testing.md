@@ -14,22 +14,15 @@ pytest -q
 `test_zhuxu.db`，不会碰生产数据；全程走真实 API 与真实数据库/文件/PDF。
 
 其他测试：
-- `test_security.py`：认证、项目隔离与角色、模板校验/版本、输入与文件安全、审计脱敏（5 例）。
-- `test_pdf_pagination.py`：70 行超长中文、多页、横向 A4、重复表头、长文本换行（1 例）。
-- `test_auth_hardening.py`：刷新令牌轮换与重放撤销全部会话、生产首管理员令牌三态、上传流式限额（4 例）。
-- `test_postgres_concurrency.py`：真实 PostgreSQL 下两线程并发保存，断言恰好一个 200、一个 409，
-  版本号不重复（1 例；SQLite 下跳过）。
-- `test_formula_engine.py`：14 例——算术/聚合/Decimal 精度、类型/除零/空值、循环与依赖失败、
-  越界、恶意表达式、长度/深度/参数/区域/引用上限、结构校验。
-- `test_v12_governance.py`：4 例——治理元数据筛选/私有隔离/生命周期/历史资料、公式计算与安全、
-  规则分级/坐标定位/完成与导出阻断、迁移预览/映射/事务/回滚/历史兼容/审计。
-- `test_postgres_concurrency.py`：v1.2 增加并发模板迁移，两线程仅一个成功。
-- `test_layout_engine.py`：v1.1 表格引擎 5 例——15 张 starter 模板校验、资料级 `__layout`
-  往返与非法布局拒绝、旧 `__merges` 重叠兼容、XLSX 合并/数值/日期/标题行/页脚、
-  PDF 多页/重复表头/页码总页数/非合并长文本完整绘制、表格级校验规则、非法 `table_rules`
-  在模板创建阶段被拒绝。
+- `test_security.py`：认证、项目隔离与角色、模板校验/版本、输入与文件安全、审计脱敏。
+- `test_pdf_pagination.py`：70 行超长中文、多页、横向 A4、重复表头、长文本换行。
+- `test_auth_hardening.py`：刷新令牌轮换与重放撤销全部会话、生产首管理员令牌三态、上传流式限额。
+- `test_postgres_concurrency.py`：真实 PostgreSQL 下并发保存/迁移锁用例（SQLite 下跳过，PG Job 强制执行）。
+- `test_formula_engine.py`：14 例——算术/聚合/Decimal 精度、类型/除零/空值、循环与依赖失败、越界、恶意表达式、长度/深度/参数/区域/引用上限、结构校验。
+- `test_v12_governance.py`：治理元数据筛选/私有隔离/生命周期/历史资料、公式计算与安全、规则分级/坐标定位/完成与导出阻断。
+- `test_layout_engine.py`：v1.1 表格引擎——starter 模板校验、`__layout` 往返、合并/拆分、XLSX/PDF 渲染。
 
-结果基线：SQLite **34 passed, 2 skipped**；PostgreSQL 16 **36 passed**。
+结果基线（v1.3，2026-12-01）：SQLite **68 passed, 2 skipped**；真实 PostgreSQL 16 由 CI 执行，本地未验证（NOT VERIFIED），不得以 SQLite 结果替代。
 
 ## 2. 模板校验
 
@@ -66,29 +59,28 @@ npm run test
 npm run build
 ```
 
-`frontend/tests/` 共 14 个测试文件、75 个用例，覆盖：格式化与表格坐标、API 客户端错误与
-认证头、登录状态持久化、受保护路由与角色、通用 UI 状态、登录表单校验与成功跳转、
-项目列表真实数据与空状态、模板列表、资料目录树、表格渲染/合并/编辑/打印配置、
-版本历史快照；v1.1 增加行列增删移动、合并拆分、A1 引用重映射、序列化往返、结构操作；
-v1.2 增加模板筛选元数据、公式单元格渲染/错误、迁移预览差异与执行按钮；
+`frontend/tests/` 共 16 个测试文件、84 个用例，覆盖：格式化与表格坐标、API 客户端错误与认证头、登录状态持久化、受保护路由与角色、通用 UI 状态、登录表单校验与成功跳转、项目列表真实数据与空状态、模板列表、资料目录树、表格渲染/合并/编辑/打印配置、版本历史快照、行列增删移动、合并拆分、A1 引用重映射、序列化往返、结构操作、模板筛选元数据、公式单元格渲染/错误、迁移预览差异与执行按钮、审核任务、虚拟滚动。
 `npm run lint`（ESLint 9 + TypeScript/React Hooks）为 CI 门禁。
 不修改入参、500×100 上限拒绝、编辑器结构变更写入 `__layout` 与保存 payload。
 测试使用 jsdom + Testing Library，不依赖后端，也不把接口失败当作通过。
 
 ## 5. CI
 
-`.github/workflows/ci.yml` 包含 8 个 job，`release-gate` 汇总全部结果：
+`.github/workflows/ci.yml` 包含 11 个 job，`release-gate` 汇总全部结果并绑定 Commit SHA：
 
 | job | 内容 |
 | --- | --- |
 | `backend-sqlite` | SQLite 全量 pytest（开发兼容路径） |
-| `backend-postgres` | 真实 PostgreSQL 16：全新迁移、`alembic check`、全量 pytest（含并发锁）、降级/再升级 |
+| `backend-postgres` | 真实 PostgreSQL 16：全新迁移、`alembic check`、全量 pytest（含并发锁）、降级/再升级，禁止 skipped |
 | `migration-sqlite` | SQLite 上 upgrade → downgrade → upgrade → check |
 | `templates` | 15 张 starter 模板 Schema 与合规校验 |
-| `frontend` | Node 20：`npm ci` → typecheck → test → build |
-| `security` | pip-audit、bandit、npm audit（high/critical）、gitleaks |
+| `frontend` | Node 20：`npm ci` → lint → typecheck → test → build |
+| `security` | pip-audit、bandit medium+、npm audit prod high、gitleaks v8.18.4 |
+| `backup-restore-sqlite` | 真实 SQLite 备份→破坏→恢复→完整性 |
+| `storage-s3` | moto S3 集成 + 存储巡检用例，禁止 skipped |
+| `backup-restore-postgres` | 真实 PG16 `pg_dump`/`pg_restore`、行数/关联/校验和、损坏备份 fail-closed |
 | `docker-compose` | 真实构建并启动 Compose，健康检查、首管理员初始化、模板导入、写入资料/附件、Nginx 代理下载附件、非 root 与数据卷检查、重启 backend/db 后数据持久化 |
-| `release-gate` | 任一关键 job 非 success 即失败，作为分支保护必需检查 |
+| `release-gate` | 绑定 SHA、校验 tag→commit、固定 Required 集合，任一缺失/skipped/cancelled/failure 即失败 |
 
 Docker 冒烟使用 `scripts/ci_smoke.py`（bootstrap/seed/verify）与 `scripts/import_templates.py`，
 不使用 Mock；失败时自动输出容器日志。
@@ -124,12 +116,14 @@ Docker 冒烟使用 `scripts/ci_smoke.py`（bootstrap/seed/verify）与 `scripts
 
 - `test_formula_incremental.py`：依赖图、拓扑、区域引用、随机差分 Oracle、错误传播/恢复、上下文失效、循环；
 - `test_v13_incremental_api.py`：真实保存链路 full/incremental、结果一致性、公式覆盖、历史快照、恢复；
-- `test_v13_review.py`：并行/顺序会签、退回/拒绝、自审限制、内容冻结、越权、审计；
+- `test_v13_review.py`：并行/顺序会签、退回/拒绝、自审限制、内容冻结、越权、审计、发布→废止→再发布 hash 稳定性、过期不覆盖已批准；
 - `test_v13_migration_jobs.py`：只读评估、幂等、成功/冲突隔离、取消/重试/恢复、跨工程越权；
-- `test_v13_organizations.py`：组织/邀请/跨组织隔离/配额/细粒度导出权限；
-- `test_v13_storage_ops.py`：内容魔数、缺失/孤儿/大小/Hash、安全删除、健康/指标/告警。
+- `test_v13_organizations.py`：组织/邀请/跨组织隔离/配额/细粒度导出权限/禁用组织/邀请撤销；
+- `test_v13_storage_ops.py`：内容魔数、缺失/孤儿/大小/Hash、安全删除、健康/指标/告警；
+- `test_v13_s3_storage.py`：moto S3 上传/下载/删除、ContentType+sha256、404 与 403/网络错误分类；
+- `test_v13_observability.py`：日志脱敏、指标单一 TYPE/转义、`/health/deps` 依赖异常 503 与 stale 统计。
 
-本机结果：`58 passed, 2 skipped`（SQLite；PG 并发用例标注跳过）。
+本机结果：`68 passed, 2 skipped`（SQLite；PG 并发用例标注跳过）。真实 PostgreSQL 16 结果以 CI `backend-postgres` 为准，本地 NOT VERIFIED。
 
 ### 前端
 
@@ -145,4 +139,4 @@ Docker 冒烟使用 `scripts/ci_smoke.py`（bootstrap/seed/verify）与 `scripts
 
 ### 备份恢复
 
-`bash scripts/drill_sqlite_restore.sh` 真实执行备份、篡改、恢复、SQLite integrity_check 与附件校验，输出 `SQLITE_RESTORE_DRILL=PASS`。PostgreSQL 恢复演练需验收环境执行。
+`bash scripts/drill_sqlite_restore.sh` 真实执行备份、篡改、恢复、SQLite integrity_check 与附件校验，输出 `SQLITE_RESTORE_DRILL=PASS`。PostgreSQL 恢复演练由 `scripts/drill_pg_restore.sh` 与 CI `backup-restore-postgres` 执行；本地无 PG16，NOT VERIFIED。

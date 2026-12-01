@@ -224,7 +224,8 @@ def copy_document(document_id: str, payload: CopyIn, request: Request,
                   db: Session = Depends(get_db), user=Depends(get_current_user)):
     doc, _ = get_document_access(db, user, document_id, "editor")
     if payload.target_project_id:
-        check_project_access(db, user, payload.target_project_id, "editor")
+        target = check_project_access(db, user, payload.target_project_id, "editor")
+        check_project_writable(target, user)
     new_doc = document_service.copy_document(db, user, doc, payload, request)
     return _out(new_doc)
 
@@ -245,7 +246,8 @@ def batch_documents(payload: BatchIds, request: Request, db: Session = Depends(g
         err(404, "DOCUMENT_NOT_FOUND", "部分资料不存在")
     project_ids = {d.project_id for d in docs}
     for pid in project_ids:
-        check_project_access(db, user, pid, "editor")
+        project = check_project_access(db, user, pid, "editor")
+        check_project_writable(project, user)
     for d in docs:
         if payload.target_category_id:
             c = db.get(DocumentCategory, payload.target_category_id)

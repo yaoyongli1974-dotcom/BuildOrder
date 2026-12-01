@@ -23,7 +23,8 @@ def metrics_snapshot(admin=Depends(require_system_admin)):
 def recover_jobs(background_tasks: BackgroundTasks, db: Session = Depends(get_db),
                  admin=Depends(require_system_admin)):
     jobs = migration_job_service.stale_jobs(db)
-    ids = [job.id for job in jobs]
+    # 只有原子 requeue 成功的任务才计入 recovered，避免多个实例重复接管/虚假报告。
+    ids = [job.id for job in jobs if migration_job_service.requeue_stale(db, job.id)]
     for job_id in ids:
         background_tasks.add_task(migration_job_service.execute_job, job_id)
     return {"recovered": ids, "count": len(ids)}

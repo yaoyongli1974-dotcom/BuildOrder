@@ -179,6 +179,10 @@ def create_document(db: Session, user, project: Project, data: DocumentCreate,
     tpl = db.get(Template, ver.template_id)
     if not tpl or tpl.status == "disabled":
         err(404, "TEMPLATE_VERSION_UNAVAILABLE", "模板已停用")
+    from app.services.template_service import can_view_template
+    if not can_view_template(tpl, user, db):
+        # 不泄露私有模板是否存在：与模板详情接口一致返回 404。
+        err(404, "TEMPLATE_VERSION_UNAVAILABLE", "模板版本不存在或未发布")
     _ensure_category(db, project.id, data.category_id)
     node = None
     if data.structure_node_id:
@@ -389,6 +393,7 @@ def copy_document(db: Session, user, doc: Document, data: CopyIn, request=None) 
         err(404, "PROJECT_NOT_FOUND", "目标项目不存在")
     check_project_writable(project, user)
     _ensure_category(db, target_project_id, data.target_category_id)
+    organization_service.check_quota(db, project.organization_id, "documents")
     node = None
     if doc.structure_node_id:
         src_node = db.get(StructureNode, doc.structure_node_id)
@@ -420,6 +425,9 @@ def copy_document(db: Session, user, doc: Document, data: CopyIn, request=None) 
                            template_version_id=doc.template_version_id,
                            reason="复制资料", change_summary="由副本创建", created_by=user.id))
     db.add(DocumentRelation(from_document_id=doc.id, to_document_id=new_doc.id, relation_type="copy"))
+    organization_service.record_usage(
+        db, "document.create", 1, project.organization_id, target_project_id,
+        {"template_id": doc.template_id, "source_document_id": doc.id, "via": "copy"})
     record_audit(db, request, "document.copy", "document", new_doc.id, target_project_id,
                  {"source": doc.id})
     db.commit()

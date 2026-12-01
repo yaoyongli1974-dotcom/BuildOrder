@@ -22,15 +22,15 @@ def record_audit(
     user = getattr(request.state, "user", None) if request else None
     entry = AuditLog(
         actor_id=getattr(user, "id", None),
-        actor_name=getattr(user, "username", "system") if user else "system",
-        action=action,
-        target_type=target_type,
-        target_id=str(target_id or ""),
+        actor_name=str(getattr(user, "username", "system") if user else "system")[:150],
+        action=str(action)[:100],
+        target_type=str(target_type or "")[:100],
+        target_id=str(target_id or "")[:150],
         project_id=project_id,
-        request_id=get_request_id(),
+        request_id=str(get_request_id() or "-")[:128],
         result=result,
         summary=summary or {},
-        ip=getattr(request.client, "host", "") if request and request.client else "",
+        ip=str(getattr(request.client, "host", "") if request and request.client else "")[:64],
     )
     db.add(entry)
     if commit:

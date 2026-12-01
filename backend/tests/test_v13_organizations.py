@@ -176,3 +176,49 @@ def test_fine_grained_export_permission_and_reviewer_role():
             "version": 1, "data": {"a": "x"}, "cells": {}},
             headers=_auth(viewer)).status_code == 403
         assert c.get(f"{BASE}/documents/{doc['id']}", headers=_auth(viewer)).status_code == 200
+
+
+def test_disabled_org_revoked_invitation_and_list_isolation():
+    with TestClient(app) as c:
+        _register(c, "iso2_admin")
+        admin = _login(c, "iso2_admin")
+        _register(c, "iso2_owner")
+        _register(c, "iso2_invitee")
+        _register(c, "iso2_outsider")
+        owner = _login(c, "iso2_owner")
+        invitee = _login(c, "iso2_invitee")
+        outsider = _login(c, "iso2_outsider")
+        org1 = _org(c, admin, "ISO2A")
+        org2 = _org(c, admin, "ISO2B")
+        _add(c, admin, org1, _uid(c, owner), "admin")
+        _add(c, admin, org2, _uid(c, outsider), "admin")
+
+        # 邀请被暂停后，旧 token 不能再次接受。
+        invited = _add(c, admin, org1, _uid(c, invitee), "viewer", direct=False)
+        r = c.patch(f"{BASE}/organizations/{org1}/members/{invited['id']}",
+                    json={"role": "viewer", "status": "suspended"}, headers=_auth(owner))
+        assert r.status_code == 200 and r.json()["status"] == "suspended"
+        r = c.post(f"{BASE}/organizations/invitations/accept",
+                   json={"token": invited["invitation_token"]}, headers=_auth(invitee))
+        assert r.status_code == 404
+
+        pid = c.post(f"{BASE}/projects", json={
+            "name": "隔离工程", "code": "ISO2-P1", "organization_id": org1},
+            headers=_auth(owner)).json()["id"]
+        # 其他组织成员即使被直接加入项目，项目列表也不得出现该工程。
+        assert c.post(f"{BASE}/projects/{pid}/members", json={
+            "user_id": _uid(c, outsider), "role": "owner"},
+            headers=_auth(owner)).status_code == 201
+        listed = c.get(f"{BASE}/projects", headers=_auth(outsider)).json()
+        assert all(item["id"] != pid for item in listed["items"])
+
+        # 组织被禁用后，原成员立即失去项目访问与列表可见性（服务端强校验）。
+        from app.core.database import SessionLocal
+        from app.models.user import Organization
+        with SessionLocal() as session:
+            org = session.get(Organization, org1)
+            org.status = "disabled"
+            session.commit()
+        assert c.get(f"{BASE}/projects/{pid}", headers=_auth(owner)).status_code == 403
+        listed = c.get(f"{BASE}/projects", headers=_auth(owner)).json()
+        assert all(item["id"] != pid for item in listed["items"])

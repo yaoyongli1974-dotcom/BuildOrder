@@ -1,7 +1,9 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import (
+    DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint, text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base import TimestampMixin, UUIDPkMixin, utcnow
@@ -24,6 +26,12 @@ class TemplateReview(UUIDPkMixin, TimestampMixin, Base):
         Index("ix_template_review_template_state", "template_id", "state"),
         Index("ix_template_review_version", "template_version_id"),
         UniqueConstraint("template_id", "version_no", name="uq_template_review_version_no"),
+        # 每个模板同时只允许一个进行中的审核（SQLite/PG 均支持部分唯一索引）。
+        Index(
+            "uq_template_review_active", "template_id", unique=True,
+            postgresql_where=text("state IN ('submitted','reviewing')"),
+            sqlite_where=text("state IN ('submitted','reviewing')"),
+        ),
     )
 
     template_id: Mapped[str] = mapped_column(
@@ -32,6 +40,8 @@ class TemplateReview(UUIDPkMixin, TimestampMixin, Base):
         String(36), ForeignKey("template_versions.id", ondelete="CASCADE"), nullable=False)
     content_hash: Mapped[str] = mapped_column(String(64), nullable=False)
     state: Mapped[str] = mapped_column(String(20), nullable=False, default="submitted", index=True)
+    # 乐观锁：并发审批/巡检同时更新同一审核时，后提交者收到 StaleDataError → 409。
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1, server_default="1")
     mode: Mapped[str] = mapped_column(String(20), nullable=False, default="parallel")  # single|parallel|sequential
     required_approvals: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
     version_no: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -42,6 +52,8 @@ class TemplateReview(UUIDPkMixin, TimestampMixin, Base):
     decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     decision_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
     metadata_snapshot: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+
+    __mapper_args__ = {"version_id_col": version}
 
 
 class ReviewStep(UUIDPkMixin, TimestampMixin, Base):

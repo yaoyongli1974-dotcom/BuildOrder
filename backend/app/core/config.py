@@ -28,6 +28,7 @@ class Settings(BaseSettings):
     S3_ACCESS_KEY: str = ""
     S3_SECRET_KEY: str = ""
     S3_REGION: str = ""
+    S3_SERVER_SIDE_ENCRYPTION: str = ""
 
     # 可观测性
     METRICS_TOKEN: str = ""
@@ -38,6 +39,8 @@ class Settings(BaseSettings):
 
     RATE_LIMIT_PER_MINUTE: int = 300
     CORS_ORIGINS: str = "*"
+    # 仅当应用部署在可信反向代理之后时开启；否则客户端可伪造 X-Forwarded-For。
+    TRUST_PROXY_HEADERS: bool = False
 
     # 生产环境首次管理员初始化令牌；未配置时生产环境拒绝首个用户注册，防止公网抢占管理员。
     BOOTSTRAP_ADMIN_TOKEN: str = ""
@@ -48,13 +51,24 @@ class Settings(BaseSettings):
 @lru_cache()
 def get_settings() -> Settings:
     s = Settings()
+    if s.ALGORITHM not in {"HS256", "HS384", "HS512"}:
+        raise RuntimeError("ALGORITHM 仅允许 HS256/HS384/HS512")
     if s.ENVIRONMENT == "production":
-        if s.SECRET_KEY.startswith("dev-only"):
-            raise RuntimeError("生产环境必须配置安全的 SECRET_KEY")
+        weak = ("change_me", "change-me", "changeme", "dev-only", "example",
+                "placeholder", "supersecret", "your-secret")
+        key = (s.SECRET_KEY or "").strip()
+        if len(key) < 32 or any(token in key.lower() for token in weak):
+            raise RuntimeError(
+                "生产环境必须配置至少 32 字符且非占位符的 SECRET_KEY"
+                "（例如 openssl rand -hex 32）")
         if s.CORS_ORIGINS.strip() == "*":
             raise RuntimeError("生产环境必须显式配置 CORS_ORIGINS（不允许 *）")
-        if s.BOOTSTRAP_ADMIN_TOKEN and len(s.BOOTSTRAP_ADMIN_TOKEN) < 16:
-            raise RuntimeError("生产环境 BOOTSTRAP_ADMIN_TOKEN 至少 16 个字符")
+        token = (s.BOOTSTRAP_ADMIN_TOKEN or "").strip()
+        if token and (len(token) < 24 or any(t in token.lower() for t in weak)):
+            raise RuntimeError(
+                "生产环境 BOOTSTRAP_ADMIN_TOKEN 必须是至少 24 字符的非占位符随机值")
+        if token and len(set(token)) < 8:
+            raise RuntimeError("生产环境 BOOTSTRAP_ADMIN_TOKEN 熵过低")
     return s
 
 

@@ -1,4 +1,4 @@
-# 筑序 API 清单（v1.0）
+# 筑序 API 清单（v1.3）
 
 - 根路径：`/api/v1`（由 `API_PREFIX` 配置），健康检查 `/health` 不带前缀。
 - 认证：除注册、登录、健康检查、文档页面外，全部接口需要 `Authorization: Bearer <access_token>`。
@@ -241,3 +241,40 @@
 | GET | `/api/v1/ops/alerts` | 告警评估（管理员） |
 | GET | `/api/v1/ops/metrics` | 指标 JSON 快照（管理员） |
 | POST | `/api/v1/ops/jobs/recover` | 接管陈旧迁移任务（管理员） |
+
+## v1.3 行为变更与新增错误码
+
+### 权限与隔离
+
+- 非系统管理员的工程列表、完整性报告列表、用户目录均按「项目成员 + 活跃组织」双重过滤；被移出/组织被禁用的用户不再可见。
+- 项目角色映射能力：`viewer→read`、`reviewer→review`、`editor→edit`、`owner→manage`；能力被撤销即返回 403 `INSUFFICIENT_PERMISSION`。
+- 归档工程写操作统一返回 409 `PROJECT_ARCHIVED`（由 `check_project_writable` 抛出）；`system_admin` 仍可管理。
+- 私有模板不可见者创建设计/资料、批量迁移评估/创建返回 404 `TEMPLATE_VERSION_UNAVAILABLE` / `TARGET_VERSION_UNAVAILABLE`。
+- 导出下载需要 `export` 能力；资料复制同时校验目标工程 `editor`、目标目录归属与组织文档配额。
+- 组织角色不得越级：非系统管理员只能授予/修改为不高于自身组织角色的成员角色，否则 403 `ORG_ROLE_ESCALATION`。
+- 邀请仅 `status=invited` 且未过期可接受；暂停/移除会清空邀请凭据，旧 token 返回 404。
+
+### 审核与发布
+
+- 审核状态转换受白名单约束，非法转换返回 409 `INVALID_REVIEW_TRANSITION`；终态不可再操作。
+- 并发审批/发布冲突返回 409 `REVIEW_CONFLICT`；同一模板活动审核唯一，重复提交返回 409。
+- 提交审核的版本必须是当前最新版本，否则 409 `VERSION_NOT_LATEST`。
+- 发布需审核 `approved`、版本绑定一致、`approved_content_hash` 与当前版本内容 hash 一致；否则 409 `REVIEW_REQUIRED` / `REVIEW_CONTENT_CHANGED`。
+- 内容 hash 不包含发布期派生的 `metadata_snapshot`，发布→废止→再发布不再误报内容变更。
+- 并行会签达到 `required_approvals` 后，其余待审步骤标记 `skipped`。
+
+### 迁移任务
+
+- 创建任务需要工程 `editor` 且工程未归档；目标模板版本必须已发布且对调用者可见。
+- 幂等键相同但目标模板版本不同返回 409 `IDEMPOTENCY_KEY_CONFLICT`。
+- 取消优先于完成：即使最后一项已完成，任务最终状态仍为 `cancelled`。
+- 重试不会因单个耗尽尝试的失败项中止整单；无可重试项时返回 409 `RETRY_EXHAUSTED`。
+- `POST /ops/jobs/recover` 仅返回实际成功重新入队的任务 ID（原子条件更新）。
+
+### 存储与健康检查
+
+- 对象不存在返回 404 `ATTACHMENT_NOT_FOUND`；存储凭据/网络错误返回 503 `STORAGE_UNAVAILABLE`，不再伪装为 404。
+- 附件状态 `missing/corrupt/mismatch` 时下载被拒绝（404/409），不会返回损坏内容。
+- 巡检在存储不可用时报告 `failed`，不会把全部附件误标 `missing`；`repair-missing` 会回正已恢复对象。
+- `GET /health/live` 仅表示进程存活；`GET /health/ready` 检查 DB + 存储；`GET /health/deps` 检查 DB/存储/任务积压与僵尸任务，任一异常返回 **503**。
+- `/metrics` 单进程最多 2000 条序列，超限聚合 `__overflow__`；标签值转义；未匹配路由聚合为 `<unmatched>`。

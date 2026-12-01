@@ -52,17 +52,23 @@ def member_capabilities(row: ProjectMember | None, role: str | None = None) -> s
 
 
 def check_project_access(db: Session, user, project_id: str, min_role: str = "viewer") -> Project:
-    """逐项校验身份、组织归属、项目归属与操作权限，防止 IDOR/跨组织越权。"""
+    """逐项校验身份、组织归属、项目归属、角色下限与成员级能力。"""
     project = get_project_or_404(db, project_id)
-    role = membership_role(db, user, project_id)
+    row = _member_row(db, user, project_id)
+    role = "system_admin" if getattr(user, "role", None) == "system_admin" else (row.role if row else None)
     if role is None:
         err(403, "PROJECT_FORBIDDEN", "非项目成员无权访问该项目资料")
     if project.organization_id and role != "system_admin":
         from app.services.organization_service import org_role
         if org_role(db, user, project.organization_id) is None:
             err(403, "ORGANIZATION_FORBIDDEN", "该项目属于其他企业组织，禁止跨组织访问")
-    if role != "system_admin" and ROLE_RANK.get(role, 0) < ROLE_RANK.get(min_role, 99):
-        err(403, "INSUFFICIENT_ROLE", "当前项目角色无权执行该操作")
+    if role != "system_admin":
+        if ROLE_RANK.get(role, 0) < ROLE_RANK.get(min_role, 99):
+            err(403, "INSUFFICIENT_ROLE", "当前项目角色无权执行该操作")
+        # 角色下限通过后，继续执行成员级能力覆盖（read/edit/review/manage）。
+        required = {"viewer": "read", "reviewer": "review", "editor": "edit", "owner": "manage"}.get(min_role)
+        if required and required not in member_capabilities(row):
+            err(403, "INSUFFICIENT_PERMISSION", f"当前项目成员缺少 {required} 权限")
     return project
 
 

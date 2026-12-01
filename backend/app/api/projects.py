@@ -9,13 +9,17 @@ from app.core.database import get_db
 from app.core.deps import get_current_user, get_pagination
 from app.core.errors import err
 from app.models.document import Document
+from app.models.organization import OrganizationMember
 from app.models.project import Project, ProjectMember
-from app.models.user import User
+from app.models.user import Organization, User
 from app.schemas.common import MessageOut, Page
 from app.schemas.project import (
     MemberIn, MemberOut, MemberUpdate, ProjectCreate, ProjectOut, ProjectUpdate,
 )
-from app.services.permission import check_project_access, get_project_or_404, membership_role
+from app.services.permission import (
+    check_project_access, check_project_writable, get_project_or_404,
+    membership_role,
+)
 from app.services import organization_service
 
 router = APIRouter(prefix="/projects", tags=["工程项目"])
@@ -37,6 +41,17 @@ def list_projects(
     if user.role != "system_admin":
         ids = select(ProjectMember.project_id).where(ProjectMember.user_id == user.id)
         q = q.where(Project.id.in_(ids))
+        # 列表必须复用详情接口的组织隔离：被移出组织后，即使残留项目成员记录，
+        # 也不再返回组织工程的任何元数据。
+        org_ids = select(OrganizationMember.organization_id).join(
+            Organization, Organization.id == OrganizationMember.organization_id,
+        ).where(
+            OrganizationMember.user_id == user.id,
+            OrganizationMember.status == "active",
+            Organization.status == "active",
+        )
+        q = q.where(or_(Project.organization_id.is_(None),
+                        Project.organization_id.in_(org_ids)))
     if search:
         q = q.where(or_(Project.name.like(f"%{search}%"), Project.code.like(f"%{search}%")))
     if status:
@@ -82,6 +97,7 @@ def get_project(project_id: str, db: Session = Depends(get_db), user=Depends(get
 def update_project(project_id: str, payload: ProjectUpdate, request: Request,
                    db: Session = Depends(get_db), user=Depends(get_current_user)):
     p = check_project_access(db, user, project_id, "editor")
+    check_project_writable(p, user)
     changes = payload.model_dump(exclude_unset=True, exclude={"change_reason"})
     changed_keys = list(changes.keys())
     for key, value in changes.items():
@@ -157,7 +173,8 @@ def list_members(project_id: str, db: Session = Depends(get_db), user=Depends(ge
 @router.post("/{project_id}/members", response_model=MemberOut, status_code=201, summary="添加项目成员")
 def add_member(project_id: str, payload: MemberIn, request: Request,
                db: Session = Depends(get_db), user=Depends(get_current_user)):
-    check_project_access(db, user, project_id, "owner")
+    project = check_project_access(db, user, project_id, "owner")
+    check_project_writable(project, user)
     target = db.get(User, payload.user_id)
     if not target:
         err(404, "USER_NOT_FOUND", "用户不存在")
@@ -179,7 +196,8 @@ def add_member(project_id: str, payload: MemberIn, request: Request,
 @router.patch("/{project_id}/members/{member_id}", response_model=MemberOut, summary="修改成员角色")
 def update_member(project_id: str, member_id: str, payload: MemberUpdate, request: Request,
                   db: Session = Depends(get_db), user=Depends(get_current_user)):
-    check_project_access(db, user, project_id, "owner")
+    project = check_project_access(db, user, project_id, "owner")
+    check_project_writable(project, user)
     m = db.get(ProjectMember, member_id)
     if not m or m.project_id != project_id:
         err(404, "MEMBER_NOT_FOUND", "成员不存在")
@@ -204,7 +222,8 @@ def update_member(project_id: str, member_id: str, payload: MemberUpdate, reques
 @router.delete("/{project_id}/members/{member_id}", response_model=MessageOut, summary="移除项目成员")
 def delete_member(project_id: str, member_id: str, request: Request,
                   db: Session = Depends(get_db), user=Depends(get_current_user)):
-    check_project_access(db, user, project_id, "owner")
+    project = check_project_access(db, user, project_id, "owner")
+    check_project_writable(project, user)
     m = db.get(ProjectMember, member_id)
     if not m or m.project_id != project_id:
         err(404, "MEMBER_NOT_FOUND", "成员不存在")

@@ -8,7 +8,7 @@ from app.core.errors import err
 from app.models.export import ExportJob
 from app.schemas.export import ExportOut
 from app.services import export_service
-from app.services.permission import get_document_access, check_project_access, check_project_permission
+from app.services.permission import get_document_access, check_project_permission
 from app.services.storage import storage
 
 router = APIRouter(tags=["导入导出"])
@@ -53,7 +53,7 @@ def download_export(export_id: str, db: Session = Depends(get_db), user=Depends(
     job = db.get(ExportJob, export_id)
     if not job:
         err(404, "EXPORT_NOT_FOUND", "导出记录不存在")
-    check_project_access(db, user, job.project_id)
+    check_project_permission(db, user, job.project_id, "export")
     if job.status != "done":
         err(409, "EXPORT_NOT_READY", "导出尚未完成")
     path = storage.path_for(job.file_path)

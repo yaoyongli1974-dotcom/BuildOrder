@@ -3,13 +3,17 @@ name: CI
 on:
   push:
   pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Tag/Release 证据不可被后续 run 取消；分支可取消旧 run 节省资源。
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   backend-sqlite:
@@ -26,7 +30,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - name: 安装依赖
-        run: pip install -r requirements.txt
+        run: pip install -r requirements-dev.txt
       - name: pytest
         run: python -m pytest -q
 
@@ -57,7 +61,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - name: 安装依赖
-        run: pip install -r requirements.txt
+        run: pip install -r requirements-dev.txt
       - name: 全新迁移 + 降级/再升级回归
         run: |
           alembic upgrade head
@@ -65,8 +69,14 @@ jobs:
           alembic downgrade base
           alembic upgrade head
           alembic check
-      - name: pytest（含 PostgreSQL 并发锁用例）
-        run: python -m pytest -q
+      - name: pytest（真实 PG16，禁止跳过关键用例）
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs 2>&1 | tee /tmp/pg-pytest.log
+          if grep -Eq "^SKIPPED|[0-9]+ skipped" /tmp/pg-pytest.log; then
+            echo "::error::PostgreSQL 关键测试出现 skipped，禁止作为发布证据"
+            exit 1
+          fi
 
   migration-sqlite:
     name: Alembic 迁移往返（SQLite）
@@ -90,6 +100,30 @@ jobs:
           alembic downgrade base
           alembic upgrade head
           alembic check
+
+  storage-s3:
+    name: S3 兼容存储集成与故障注入（moto）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements-dev.txt
+      - name: S3 集成测试（真实 boto3 调用，moto 服务端协议仿真）
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs tests/test_v13_s3_storage.py tests/test_v13_storage_ops.py \
+            2>&1 | tee /tmp/s3-pytest.log
+          if grep -Eq "^SKIPPED|[0-9]+ skipped" /tmp/s3-pytest.log; then
+            echo "::error::S3 存储测试出现 skipped，禁止作为发布证据"
+            exit 1
+          fi
 
   templates:
     name: 模板 JSON Schema 与合规校验
@@ -135,7 +169,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip pip-audit
           pip-audit -r backend/requirements.txt
-      - name: bandit（后端静态扫描）
+      - name: bandit（后端静态扫描，medium 及以上阻断）
         run: |
           pip install bandit
           bandit -q -r backend/app -ll
@@ -147,10 +181,10 @@ jobs:
       - name: npm audit（生产依赖 high/critical）
         working-directory: frontend
         run: npm ci --no-audit --no-fund && npm audit --omit=dev --audit-level=high
-      - name: gitleaks（密钥泄漏扫描）
+      - name: gitleaks（密钥泄漏扫描，固定版本）
         run: |
-          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest \
-            detect -s /repo --no-banner --redact -v
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.18.4 \
+            detect -s /repo --no-banner --redact -v --exit-code 1
 
   backup-restore-sqlite:
     name: 备份恢复演练（真实 SQLite 恢复）
@@ -162,6 +196,54 @@ jobs:
           python-version: "3.13"
       - name: SQLite 备份 → 破坏 → 恢复 → 完整性校验
         run: bash scripts/drill_sqlite_restore.sh
+
+  backup-restore-postgres:
+    name: 备份恢复演练（真实 PostgreSQL 16）
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: zhuxu_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d zhuxu_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      SOURCE_DB: zhuxu_test
+      RESTORE_DB: zhuxu_restore
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/zhuxu_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: 安装 PostgreSQL 16 客户端与后端依赖
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16
+          psql --version
+          pip install -r backend/requirements-dev.txt
+      - name: 备份 → 独立库恢复 → 一致性校验 → 损坏备份拒绝
+        run: |
+          set -o pipefail
+          bash scripts/drill_pg_restore.sh 2>&1 | tee /tmp/pg-restore-drill.log
+      - name: 上传演练证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pg-restore-drill-${{ github.sha }}
+          path: /tmp/pg-restore-drill.log
+          if-no-files-found: warn
 
   docker-compose:
     name: Docker Compose 生产部署冒烟
@@ -251,11 +333,87 @@ jobs:
   release-gate:
     name: release-gate
     if: always()
-    needs: [backend-sqlite, backend-postgres, migration-sqlite, templates, frontend, security, backup-restore-sqlite, docker-compose]
+    needs: [backend-sqlite, backend-postgres, migration-sqlite, storage-s3, templates, frontend, security, backup-restore-sqlite, backup-restore-postgres, docker-compose]
     runs-on: ubuntu-latest
     steps:
-      - name: 所有关键门禁必须成功
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 绑定 Commit 与全部关键门禁证据
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          GATE_SHA: ${{ github.sha }}
+          GATE_REF: ${{ github.ref }}
+          GATE_EVENT: ${{ github.event_name }}
+          GATE_RUN_ID: ${{ github.run_id }}
+          GATE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GATE_REPO: ${{ github.repository }}
         run: |
-          result='${{ toJSON(needs) }}'
-          echo "$result"
-          echo "$result" | python3 -c "import json,sys; needs=json.load(sys.stdin); failed={k:v.get('result') for k,v in needs.items() if v.get('result')!='success'}; print('发布门禁未通过:', failed) if failed else print('发布门禁全部通过:', ', '.join(sorted(needs))); raise SystemExit(1 if failed else 0)"
+          set -euo pipefail
+          expected="backend-sqlite backend-postgres migration-sqlite storage-s3 templates frontend security backup-restore-sqlite backup-restore-postgres docker-compose"
+          export EXPECTED_JOBS="$expected"
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          expected = set(os.environ["EXPECTED_JOBS"].split())
+          present = set(needs)
+          problems = []
+          missing = sorted(expected - present)
+          if missing:
+              problems.append(f"缺失关键 Job: {missing}")
+          results = {k: v.get("result") for k, v in needs.items()}
+          for name in sorted(expected & present):
+              if results[name] != "success":
+                  problems.append(f"{name}={results[name]}（仅 success 可作为发布证据）")
+          head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          sha = os.environ["GATE_SHA"]
+          if head != sha:
+              problems.append(f"工作树 HEAD={head} 与触发 Commit={sha} 不一致")
+          ref = os.environ["GATE_REF"]
+          if ref.startswith("refs/tags/"):
+              tagged = subprocess.check_output(
+                  ["git", "rev-parse", f"{ref}^{{commit}}"], text=True).strip()
+              if tagged != sha:
+                  problems.append(f"Tag {ref} 指向 {tagged}，与门禁 Commit {sha} 不一致")
+          evidence = {
+              "repository": os.environ["GATE_REPO"],
+              "commit_sha": sha,
+              "git_head": head,
+              "ref": ref,
+              "event": os.environ["GATE_EVENT"],
+              "run_id": os.environ["GATE_RUN_ID"],
+              "run_url": os.environ["GATE_RUN_URL"],
+              "expected_jobs": sorted(expected),
+              "job_results": results,
+              "passed": not problems,
+              "problems": problems,
+          }
+          with open("/tmp/release-gate.json", "w", encoding="utf-8") as fh:
+              json.dump(evidence, fh, ensure_ascii=False, indent=2)
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as fh:
+                  fh.write("## Release Gate\n\n")
+                  fh.write(f"- Commit: `{sha}`\n- Ref: `{ref}`\n- Run: {os.environ['GATE_RUN_URL']}\n")
+                  fh.write(f"- 结论: **{'PASS' if not problems else 'FAIL'}**\n\n")
+                  for name in sorted(results):
+                      fh.write(f"- {name}: `{results[name]}`\n")
+                  if problems:
+                      fh.write("\n### 阻断原因\n")
+                      for p in problems:
+                          fh.write(f"- {p}\n")
+          print(json.dumps(evidence, ensure_ascii=False, indent=2))
+          if problems:
+              for p in problems:
+                  print(f"::error::{p}")
+              sys.exit(1)
+          print("release-gate: 全部关键 Job 成功，Commit/Ref 证据一致")
+          PY
+      - name: 上传门禁证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-gate-${{ github.sha }}
+          path: /tmp/release-gate.json
+          if-no-files-found: warn
