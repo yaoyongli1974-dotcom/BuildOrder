@@ -18,7 +18,7 @@
 
    ```bash
    cp deployment/.env.example .env
-   # 必须修改：POSTGRES_PASSWORD、SECRET_KEY、CORS_ORIGINS
+   # 必须修改：POSTGRES_PASSWORD、SECRET_KEY、CORS_ORIGINS、BOOTSTRAP_ADMIN_TOKEN
    ```
 
 2. 构建并启动（在仓库根目录执行）：
@@ -33,13 +33,23 @@
    | --- | --- | --- | --- |
    | `db` | `postgres:16-alpine` | `127.0.0.1:5432` | 数据卷 `pgdata` 持久化；健康检查 `pg_isready` |
    | `backend` | `deployment/Dockerfile`（Python 3.13-slim） | `8000` | 非 root 运行；启动先 `alembic upgrade head`；上传/备份/日志使用命名卷 |
-   | `frontend` | `deployment/frontend/Dockerfile`（Node 构建 + nginx） | `8080` | 静态 SPA + `/api` 反代；`deployment/nginx/nginx.conf` 挂载 |
+   | `frontend` | `deployment/frontend/Dockerfile`（Node 构建 + nginx-unprivileged） | `8080` | 非 root（uid 101）运行，容器内监听 8080；静态 SPA + `/api` 反代 |
    | `redis` | `redis:7-alpine` | 不暴露 | 可选，`--profile tools` 时启用 |
 
 4. 访问：`http://服务器IP:8080`，API 文档 `http://服务器IP:8000/docs`。
-5. 初始化：注册第一个用户为系统管理员，然后运行模板导入脚本（在宿主机执行，`--base-url`
-   指向 `http://127.0.0.1:8000`）。
-6. 常用命令：
+5. 初始化首个管理员（生产必须带初始化令牌，防止公网抢占）：
+
+   ```bash
+   curl -X POST http://127.0.0.1:8000/api/v1/auth/register \
+     -H 'Content-Type: application/json' \
+     -H "X-Bootstrap-Token: $BOOTSTRAP_ADMIN_TOKEN" \
+     -d '{"username":"admin","email":"admin@example.com","password":"替换为强密码","full_name":"系统管理员"}'
+   ```
+
+   首个用户建立后令牌不再生效；建议随后从 `.env` 删除 `BOOTSTRAP_ADMIN_TOKEN` 并重启 backend。
+   未配置该令牌时，生产环境会拒绝首个用户注册（503 `BOOTSTRAP_DISABLED`）。
+6. 导入模板（在宿主机执行，`--base-url` 指向 `http://127.0.0.1:8000`）。
+7. 常用命令：
 
    ```bash
    docker compose -f deployment/docker-compose.yml ps
@@ -73,7 +83,8 @@
 # SQLite（默认，宿主机执行）
 bash scripts/backup.sh
 
-# PostgreSQL（.env 指向 127.0.0.1:5432，需 pg_dump）
+# PostgreSQL（.env 指向 127.0.0.1:5432）
+# 必须使用与服务器同主版本的 pg_dump/pg_restore（PostgreSQL 16）
 bash scripts/backup.sh
 
 # 恢复：交互确认
@@ -86,10 +97,14 @@ FORCE=1 bash scripts/restore.sh --latest
 恢复脚本会：
 
 1. 校验备份目录、数据库文件存在且非空，模式与当前 `DATABASE_URL` 一致；
-2. 打印覆盖警告，需要输入 `yes` 确认（`FORCE=1` 跳过）；
-3. 恢复前自动再备份当前数据；
-4. SQLite 用原子替换恢复并清理 WAL/SHM；PostgreSQL 用 `pg_restore --clean --if-exists`；
-5. 校验存在非空 `uploads.tar.gz` 时才恢复上传目录，否则只恢复数据库并明确警告。
+2. 按 `manifest.txt` 校验数据库与上传归档的 SHA-256，拒绝截断/篡改的备份；
+3. 打印覆盖警告，需要输入 `yes` 确认（`FORCE=1` 跳过）；
+4. 恢复前自动再备份当前数据（带 `_pre-restore` 标签，不与恢复源同名）；
+5. SQLite 用原子替换恢复并清理 WAL/SHM；PostgreSQL 用 `pg_restore --clean --if-exists`；
+6. 校验存在非空 `uploads.tar.gz` 时才恢复上传目录，否则只恢复数据库并明确警告。
+
+备份脚本自身保护：`flock` 防并发、临时目录写完后原子重命名、磁盘空间预检（`MIN_FREE_BYTES` 可调）。
+PostgreSQL 的 `pg_dump` 必须与服务器主版本一致，否则可能出现 `transaction_timeout` 或归档版本不兼容。
 
 生产建议：停止后端或进入维护窗口后再恢复；把 `backups/` 同步到异地存储。
 
