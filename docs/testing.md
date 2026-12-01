@@ -1,0 +1,85 @@
+# 测试与验收
+
+## 1. 后端测试（真实依赖，无 Mock）
+
+```bash
+cd backend
+source .venv/bin/activate        # 或先 python3 -m venv .venv && pip install -r requirements.txt
+pytest -q
+```
+
+`backend/tests/test_e2e.py` 覆盖完整业务闭环：注册（首用户管理员）→ 登录 → 创建模板 →
+创建项目 → 工程结构 → 资料目录 → 创建资料与自动填充 → 保存与版本 → 并发冲突（409）→
+校验 → 复制/移动 → 导出 XLSX/PDF → 附件上传下载 → 审计日志。测试使用独立的
+`test_zhuxu.db`，不会碰生产数据；全程走真实 API 与真实数据库/文件/PDF。
+
+## 2. 模板校验
+
+```bash
+python3 scripts/validate_templates.py
+# 指定文件
+python3 scripts/validate_templates.py templates/starter/tpl-base-001.json
+```
+
+检查项：JSON Schema（Draft 2020-12）、后端 API 的全部阻断规则、跨字段约束、编码唯一、
+`source_note` 合规说明、示例值「示例」前缀、不得预置验收结论。
+若环境安装了 `jsonschema`，会额外执行严格 Schema 校验；未安装时使用内置轻量校验，
+两条路径覆盖同一批关键规则。
+
+## 3. 模板导入联调
+
+启动后端并注册管理员后：
+
+```bash
+python3 scripts/import_templates.py --base-url http://127.0.0.1:8000 \
+    --username <管理员用户名> --password <密码>
+```
+
+首次执行应显示 15 个 `[ OK ]`；再次执行应全部 `[SKIP]`，退出码 0。
+失败时输出 `[FAIL]` 及错误信息并以退出码 1 结束。
+
+## 4. 前端 typecheck / test
+
+```bash
+cd frontend
+npm install
+npm run typecheck
+npm run test
+npm run build
+```
+
+`frontend/tests/` 共 11 个测试文件、36 个用例，覆盖：格式化与表格坐标、API 客户端错误与
+认证头、登录状态持久化、受保护路由与角色、通用 UI 状态、登录表单校验与成功跳转、
+项目列表真实数据与空状态、模板列表、资料目录树、表格渲染/合并/编辑/打印配置、
+版本历史快照。测试使用 jsdom + Testing Library，不依赖后端，也不把接口失败当作通过。
+
+## 5. CI
+
+`.github/workflows/ci.yml` 包含三个独立 job：
+
+| job | 内容 |
+| --- | --- |
+| `backend` | Python 3.13，安装 `backend/requirements.txt`，`pytest -q` |
+| `templates` | 运行 `scripts/validate_templates.py`，覆盖全部 starter 模板 |
+| `frontend` | Node 20，`npm ci` 后执行 `typecheck`、`test`、`build` |
+
+## 6. 手工验收清单（MVP）
+
+- [ ] `/health` 返回 `{"status":"ok",...}`
+- [ ] 首个注册用户角色为 `system_admin`，第二个为 `user`
+- [ ] 15 张 starter 模板全部导入成功且重复导入全部跳过
+- [ ] 用已发布模板创建资料，autofill 字段正确带入项目/结构信息
+- [ ] 必填与规则校验生效；版本冲突返回 409 且不覆盖他人修改
+- [ ] 保存产生版本记录，历史版本可恢复
+- [ ] XLSX / PDF 导出文件可下载且内容非空
+- [ ] 附件上传、下载、删除与审计日志可用
+- [ ] 备份生成 `manifest.txt`，`restore.sh --latest` 能校验并恢复（测试库上验证）
+- [ ] Docker Compose 启动后 `http://127.0.0.1:8080` 可访问，`/api/...` 可代理到后端
+
+## 7. 故障排查
+
+- 登录 401：检查用户名/密码与令牌是否过期（access 默认 30 分钟，可用 refresh 轮换）；
+- 创建模板 422：查看 `error.details`，对照 `docs/api.md` 的模板结构规则；
+- 创建资料 404 `TEMPLATE_VERSION_UNAVAILABLE`：模板版本未发布（`publish=true`）；
+- 导出/上传失败：检查 `UPLOAD_DIR` 权限与磁盘空间；
+- PostgreSQL 连接失败：检查 `DATABASE_URL`、容器健康状态与 `pg_isready`。

@@ -1,0 +1,156 @@
+{
+  "template_code": "TPL-MAT-004",
+  "template_name": "材料进场验收记录（示例）",
+  "category": "材料管理",
+  "professional_type": "建筑工程",
+  "applicable_region": "示例（不限地区，请按项目所在地规定调整）",
+  "standard_reference": "示例表格，不引用具体规范条文；使用前请按项目适用标准核对",
+  "source_note": "原创示例模板（非商业模板库摘录、非任何法定资料表格）；适用地区：示例（不限地区，请按项目所在地规定调整）；适用专业：建筑工程；版本：v1.0（2026-12）；示例数据标注：字段默认值与选项均以「示例」开头，仅用于演示填写，不构成真实工程记录、检验结果或验收结论，使用前请按项目实际与当地规定核对。",
+  "description": "材料进场时的登记与核对示例表格；不含任何预置检验结论，实际情况需现场填写。 所有示例文本仅演示填写方式。",
+  "field_schema": {
+    "fields": [
+      {
+        "name": "project_name",
+        "label": "工程名称",
+        "type": "autofill",
+        "required": true,
+        "autoFill": "project.name"
+      },
+      {
+        "name": "material_name",
+        "label": "材料名称",
+        "type": "text",
+        "required": true
+      },
+      {
+        "name": "material_spec",
+        "label": "规格型号",
+        "type": "text",
+        "required": false
+      },
+      {
+        "name": "material_code",
+        "label": "材料编号",
+        "type": "text",
+        "required": false
+      },
+      {
+        "name": "quantity",
+        "label": "进场数量",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "unit",
+        "label": "计量单位",
+        "type": "select",
+        "required": false,
+        "options": [
+          "示例：吨",
+          "示例：件",
+          "示例：立方米"
+        ]
+      },
+      {
+        "name": "supplier",
+        "label": "供货单位",
+        "type": "text",
+        "required": false,
+        "default": "示例：供货单位名称"
+      },
+      {
+        "name": "arrival_date",
+        "label": "进场日期",
+        "type": "date",
+        "required": false
+      },
+      {
+        "name": "cert_no",
+        "label": "质量证明文件编号",
+        "type": "text",
+        "required": false,
+        "default": "示例：证书编号待填写"
+      },
+      {
+        "name": "check_note",
+        "label": "核对情况",
+        "type": "textarea",
+        "required": false,
+        "default": "示例：规格、数量与质量证明文件的核对情况待填写"
+      },
+      {
+        "name": "storage_note",
+        "label": "存放与标识",
+        "type": "textarea",
+        "required": false,
+        "default": "示例：存放位置与标识情况待填写"
+      },
+      {
+        "name": "handler",
+        "label": "经办人",
+        "type": "text",
+        "required": false,
+        "default": "示例：经办人姓名"
+      }
+    ]
+  },
+  "table_layout": {
+    "rows": 12,
+    "cols": 6,
+    "headerRows": 1,
+    "colWidths": [
+      16.7,
+      16.7,
+      16.7,
+      16.7,
+      16.7,
+      16.7
+    ],
+    "rowHeights": [
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0
+    ],
+    "merges": [
+      {
+        "r1": 0,
+        "c1": 0,
+        "r2": 0,
+        "c2": 5
+      }
+    ],
+    "styles": {
+      "A1": {
+        "bold": true,
+        "align": "center",
+        "font_size": 12
+      }
+    },
+    "freeze_header": true
+  },
+  "validation_rules": {
+    "rules": []
+  },
+  "print_config": {
+    "page_size": "A4",
+    "orientation": "portrait",
+    "margins": {
+      "top": 18,
+      "bottom": 18,
+      "left": 15,
+      "right": 15
+    },
+    "signature": true,
+    "font_size": 10
+  },
+  "publish": true
+}

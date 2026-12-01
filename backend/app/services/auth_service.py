@@ -1,0 +1,114 @@
+import hashlib
+from datetime import datetime, timedelta, timezone
+
+from fastapi import Request
+from jose import JWTError
+from sqlalchemy import select
+from sqlalchemy.orm import Session
+
+from app.core.audit import record_audit
+from app.core.errors import err
+from app.core.security import (
+    create_access_token, create_refresh_token, decode_token,
+    hash_password, verify_password,
+)
+from app.models.user import RefreshToken, User
+from app.schemas.auth import LoginIn, RegisterIn, TokenOut
+
+
+def _token_hash(token: str) -> str:
+    return hashlib.sha256(token.encode("utf-8")).hexdigest()
+
+
+def register(db: Session, data: RegisterIn, request: Request | None = None) -> User:
+    exists = db.execute(
+        select(User).where((User.email == data.email) | (User.username == data.username))
+    ).first()
+    if exists:
+        err(409, "USER_EXISTS", "用户名或邮箱已被注册")
+    # 首用户自动成为系统管理员，便于初始部署
+    count = db.execute(select(User).limit(2)).scalars().all()
+    role = "system_admin" if len(count) == 0 else "user"
+    user = User(
+        email=data.email, username=data.username, full_name=data.full_name,
+        hashed_password=hash_password(data.password), role=role,
+    )
+    db.add(user)
+    db.flush()
+    record_audit(db, request, "auth.register", "user", user.id,
+                 summary={"username": user.username}, commit=False)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def authenticate(db: Session, data: LoginIn, request: Request | None = None) -> User:
+    user = db.execute(select(User).where(User.username == data.username)).scalar_one_or_none()
+    if not user or not verify_password(data.password, user.hashed_password):
+        record_audit(db, request, "auth.login_failed", "user", data.username,
+                     result="failure", summary={"username": data.username}, commit=True)
+        err(401, "BAD_CREDENTIALS", "用户名或密码错误")
+    if not user.is_active:
+        err(403, "USER_INACTIVE", "用户已被停用")
+    user.last_login_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.add(user)
+    record_audit(db, request, "auth.login", "user", user.id,
+                 summary={"username": user.username}, commit=False)
+    db.commit()
+    db.refresh(user)
+    return user
+
+
+def issue_tokens(db: Session, user: User) -> TokenOut:
+    access = create_access_token(user.id)
+    refresh, jti = create_refresh_token(user.id)
+    db.add(RefreshToken(
+        jti=jti, user_id=user.id, token_hash=_token_hash(refresh),
+        expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=7),
+    ))
+    db.commit()
+    from app.core.config import settings
+    return TokenOut(
+        access_token=access, refresh_token=refresh,
+        expires_in=settings.ACCESS_TOKEN_EXPIRE_MINUTES * 60,
+    )
+
+
+def refresh_tokens(db: Session, token: str) -> TokenOut:
+    try:
+        payload = decode_token(token, "refresh")
+    except JWTError:
+        err(401, "INVALID_REFRESH_TOKEN", "刷新令牌无效或已过期")
+    jti = payload.get("jti")
+    row = db.get(RefreshToken, jti)
+    if not row or row.revoked_at or row.token_hash != _token_hash(token):
+        err(401, "REFRESH_TOKEN_REVOKED", "刷新令牌已失效")
+    if row.expires_at < datetime.now(timezone.utc).replace(tzinfo=None):
+        err(401, "REFRESH_TOKEN_EXPIRED", "刷新令牌已过期")
+    user = db.get(User, payload.get("sub"))
+    if not user or not user.is_active:
+        err(401, "USER_INACTIVE", "用户不存在或已停用")
+    # 轮换：撤销旧令牌
+    row.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
+    db.add(row)
+    db.flush()
+    return issue_tokens(db, user)
+
+
+def logout(db: Session, user: User) -> None:
+    """退出登录：撤销该用户全部未失效的刷新令牌（终止所有会话）。
+
+    Bearer 头传入的是 access token，无法定位单个 refresh jti；
+    主动登出按“终止全部会话”处理，避免遗留可用刷新令牌。
+    """
+    now = datetime.now(timezone.utc).replace(tzinfo=None)
+    rows = db.execute(
+        select(RefreshToken).where(
+            RefreshToken.user_id == user.id, RefreshToken.revoked_at.is_(None)
+        )
+    ).scalars().all()
+    for row in rows:
+        row.revoked_at = now
+        db.add(row)
+    if rows:
+        db.commit()

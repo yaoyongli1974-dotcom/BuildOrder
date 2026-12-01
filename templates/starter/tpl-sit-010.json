@@ -1,0 +1,146 @@
+{
+  "template_code": "TPL-SIT-010",
+  "template_name": "现场检查记录（示例）",
+  "category": "现场管理",
+  "professional_type": "通用",
+  "applicable_region": "示例（不限地区，请按项目所在地规定调整）",
+  "standard_reference": "示例表格，不引用具体规范条文；使用前请按项目适用标准核对",
+  "source_note": "原创示例模板（非商业模板库摘录、非任何法定资料表格）；适用地区：示例（不限地区，请按项目所在地规定调整）；适用专业：通用；版本：v1.0（2026-12）；示例数据标注：字段默认值与选项均以「示例」开头，仅用于演示填写，不构成真实工程记录、检验结果或验收结论，使用前请按项目实际与当地规定核对。",
+  "description": "现场巡查与专项检查的通用示例表格，问题描述与整改情况按实际填写。 所有示例文本仅演示填写方式。",
+  "field_schema": {
+    "fields": [
+      {
+        "name": "project_name",
+        "label": "工程名称",
+        "type": "autofill",
+        "required": true,
+        "autoFill": "project.name"
+      },
+      {
+        "name": "check_date",
+        "label": "检查日期",
+        "type": "date",
+        "required": true
+      },
+      {
+        "name": "weather",
+        "label": "天气",
+        "type": "select",
+        "required": false,
+        "options": [
+          "示例：晴",
+          "示例：阴",
+          "示例：小雨"
+        ]
+      },
+      {
+        "name": "location",
+        "label": "检查地点",
+        "type": "text",
+        "required": false,
+        "default": "示例：检查地点待填写"
+      },
+      {
+        "name": "check_type",
+        "label": "检查类型",
+        "type": "select",
+        "required": false,
+        "options": [
+          "示例：日常巡查",
+          "示例：专项检查"
+        ]
+      },
+      {
+        "name": "findings",
+        "label": "现场情况",
+        "type": "textarea",
+        "required": false,
+        "default": "示例：现场情况描述待填写"
+      },
+      {
+        "name": "measures",
+        "label": "处理措施",
+        "type": "textarea",
+        "required": false,
+        "default": "示例：处理措施待填写"
+      },
+      {
+        "name": "deadline",
+        "label": "完成期限",
+        "type": "date",
+        "required": false
+      },
+      {
+        "name": "inspector",
+        "label": "检查人",
+        "type": "text",
+        "required": false,
+        "default": "示例：检查人姓名"
+      },
+      {
+        "name": "review_date",
+        "label": "复查日期",
+        "type": "date",
+        "required": false
+      }
+    ]
+  },
+  "table_layout": {
+    "rows": 11,
+    "cols": 6,
+    "headerRows": 1,
+    "colWidths": [
+      16.7,
+      16.7,
+      16.7,
+      16.7,
+      16.7,
+      16.7
+    ],
+    "rowHeights": [
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0
+    ],
+    "merges": [
+      {
+        "r1": 0,
+        "c1": 0,
+        "r2": 0,
+        "c2": 5
+      }
+    ],
+    "styles": {
+      "A1": {
+        "bold": true,
+        "align": "center",
+        "font_size": 12
+      }
+    },
+    "freeze_header": true
+  },
+  "validation_rules": {
+    "rules": []
+  },
+  "print_config": {
+    "page_size": "A4",
+    "orientation": "portrait",
+    "margins": {
+      "top": 18,
+      "bottom": 18,
+      "left": 15,
+      "right": 15
+    },
+    "signature": true,
+    "font_size": 10
+  },
+  "publish": true
+}

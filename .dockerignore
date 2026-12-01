@@ -1,0 +1,32 @@
+# 版本控制与编辑器
+.git
+.github
+.vscode
+.idea
+.DS_Store
+
+# 本地环境与密钥（容器使用 env_file / 环境变量注入）
+.env
+.env.*
+!.env.example
+
+# 虚拟环境与缓存
+**/.venv
+**/node_modules
+**/__pycache__
+**/*.py[cod]
+**/.pytest_cache
+**/.vite
+
+# 运行时数据（卷挂载，不进入镜像）
+*.db
+*.sqlite3
+*.log
+logs/*
+backups/*
+backend/uploads/*
+frontend/dist
+
+# 文档与测试产物不影响镜像
+docs/
+README.md

@@ -1,0 +1,196 @@
+* { box-sizing: border-box; }
+
+:root {
+  color-scheme: light;
+  --brand: #145a8a;
+  --brand-dark: #0f2740;
+  --brand-accent: #2f8fbf;
+  --page-bg: #f2f5f8;
+  --card-bg: #ffffff;
+  --text-main: #1c2b3a;
+  --text-secondary: #6b7b8c;
+  --border: #e3e9ef;
+}
+
+html, body, #root { height: 100%; margin: 0; }
+body {
+  font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'PingFang SC', 'Microsoft YaHei', sans-serif;
+  background: var(--page-bg);
+  color: var(--text-main);
+  -webkit-font-smoothing: antialiased;
+}
+a { color: var(--brand); }
+
+.app-layout { min-height: 100vh; }
+.app-sider { position: sticky; top: 0; height: 100vh; overflow: auto; background: #102b44 !important; }
+.app-sider .ant-layout-sider-children { display: flex; flex-direction: column; }
+.app-logo {
+  display: flex; align-items: center; gap: 10px; height: 64px; padding: 0 18px;
+  cursor: pointer; color: #fff; flex-shrink: 0;
+  border-bottom: 1px solid rgba(255,255,255,.1);
+}
+.app-logo-mark {
+  width: 34px; height: 34px; border-radius: 8px; flex-shrink: 0;
+  display: grid; place-items: center; font-weight: 700; font-size: 18px;
+  background: linear-gradient(135deg, #2f8fbf, #145a8a); color: #fff;
+}
+.app-logo-text { display: flex; flex-direction: column; line-height: 1.2; }
+.app-logo-text strong { font-size: 18px; letter-spacing: 2px; }
+.app-logo-text span { font-size: 11px; opacity: .65; letter-spacing: 1px; }
+.app-menu { flex: 1; border-inline-end: 0 !important; }
+.sider-footer { padding: 16px; text-align: center; opacity: .65; }
+.app-main { min-width: 0; background: var(--page-bg); }
+.app-header {
+  height: 64px; padding: 0 24px; background: #fff; display: flex; align-items: center;
+  box-shadow: 0 1px 3px rgba(15,39,64,.06); position: sticky; top: 0; z-index: 20;
+}
+.collapse-button { font-size: 18px; }
+.header-spacer { flex: 1; }
+.user-chip {
+  display: flex; align-items: center; gap: 8px; border: 0; background: transparent;
+  cursor: pointer; padding: 6px 10px; border-radius: 8px; color: var(--text-main);
+}
+.user-chip:hover { background: #f2f5f8; }
+.user-avatar { background: var(--brand) !important; }
+.user-name { font-size: 14px; font-weight: 600; }
+.user-role { font-size: 12px; color: var(--text-secondary); }
+.app-content { padding: 0; }
+.content-wrapper { max-width: 1600px; margin: 0 auto; padding: 24px; }
+
+.page-header { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; margin-bottom: 20px; flex-wrap: wrap; }
+.page-header-main { display: flex; align-items: flex-start; gap: 4px; min-width: 0; }
+.page-title { margin: 0 !important; font-size: 24px !important; font-weight: 650 !important; }
+.page-subtitle { margin: 4px 0 0 !important; }
+.page-header-extra { display: flex; gap: 8px; flex-wrap: wrap; }
+.back-button { margin-top: 2px; }
+.state-container { display: grid; place-items: center; min-height: 260px; padding: 24px; }
+.state-spinner-placeholder { width: 40px; height: 40px; }
+.hint-text { font-size: 12px; }
+
+.ant-card { border-radius: 10px !important; border-color: var(--border) !important; box-shadow: 0 1px 2px rgba(15,39,64,.03) !important; }
+.ant-card-head { border-bottom-color: var(--border) !important; min-height: 52px !important; }
+.ant-table-thead > tr > th { background: #f7f9fb !important; font-weight: 600 !important; }
+.ant-btn { border-radius: 6px !important; }
+
+/* 登录 / 注册 */
+.auth-page {
+  min-height: 100vh; display: grid; place-items: center; padding: 24px;
+  background: radial-gradient(circle at 20% 15%, #1d5d86 0%, #0f2740 55%, #08192a 100%);
+}
+.auth-card {
+  width: 100%; max-width: 440px; background: #fff; border-radius: 14px; padding: 36px;
+  box-shadow: 0 24px 60px rgba(0,0,0,.25);
+}
+.auth-logo { display: flex; align-items: center; gap: 12px; margin-bottom: 8px; }
+.auth-logo .app-logo-mark { width: 44px; height: 44px; font-size: 22px; }
+.auth-logo strong { font-size: 24px; letter-spacing: 3px; }
+.auth-title { margin: 18px 0 4px !important; font-size: 22px !important; }
+.auth-subtitle { margin-bottom: 24px !important; }
+.auth-footer { text-align: center; margin-top: 16px; }
+
+/* 工作台统计 */
+.stat-card { text-align: left; }
+.stat-card .ant-statistic-title { color: var(--text-secondary); }
+.stat-icon { float: right; font-size: 26px; color: var(--brand-accent); }
+
+/* 项目 tabs 页 */
+.project-tabs .ant-tabs-nav { margin-bottom: 16px !important; }
+.project-brief { display: flex; flex-wrap: wrap; gap: 12px 32px; }
+.project-brief-item { min-width: 180px; }
+.project-brief-label { color: var(--text-secondary); font-size: 12px; display: block; }
+.project-brief-value { font-size: 14px; font-weight: 500; }
+
+/* 树管理 */
+.tree-toolbar { display: flex; gap: 8px; margin-bottom: 12px; flex-wrap: wrap; }
+.tree-node-title { display: flex; align-items: center; gap: 8px; }
+.tree-node-actions { opacity: 0; transition: opacity .15s; }
+.tree-node-row:hover .tree-node-actions { opacity: 1; }
+
+/* 编辑器 */
+.editor-page { display: flex; flex-direction: column; gap: 12px; height: calc(100vh - 112px); min-height: 620px; }
+.editor-topbar {
+  background: #fff; border: 1px solid var(--border); border-radius: 10px; padding: 10px 14px;
+  display: flex; align-items: center; gap: 10px; flex-wrap: wrap;
+}
+.editor-title { font-size: 16px; font-weight: 650; margin-right: auto; min-width: 200px; }
+.editor-title small { display: block; font-weight: 400; font-size: 12px; color: var(--text-secondary); }
+.editor-body { display: grid; grid-template-columns: 220px minmax(0, 1fr) 300px; gap: 12px; flex: 1; min-height: 0; }
+.editor-panel { background: #fff; border: 1px solid var(--border); border-radius: 10px; overflow: auto; min-height: 0; }
+.editor-panel-head {
+  padding: 12px 14px; font-weight: 650; font-size: 13px; border-bottom: 1px solid var(--border);
+  position: sticky; top: 0; background: #fff; z-index: 2;
+  display: flex; justify-content: space-between; align-items: center; gap: 8px;
+}
+.editor-panel-body { padding: 12px 14px; }
+.editor-tree-item {
+  padding: 7px 10px; border-radius: 6px; cursor: pointer; display: flex;
+  justify-content: space-between; align-items: center; gap: 6px; font-size: 13px;
+}
+.editor-tree-item:hover { background: #f2f6fa; }
+.editor-tree-item.active { background: #e6f2fb; color: var(--brand); font-weight: 600; }
+.editor-center { display: flex; flex-direction: column; min-width: 0; gap: 8px; }
+.editor-sheet-wrap { flex: 1; overflow: auto; background: #eef1f4; border: 1px solid var(--border); border-radius: 10px; padding: 20px; }
+.editor-sheet {
+  background: #fff; margin: 0 auto; box-shadow: 0 2px 12px rgba(15,39,64,.12);
+  border-collapse: collapse; table-layout: fixed;
+}
+.editor-sheet td {
+  border: 1px solid #b9c5d0; height: 30px; padding: 0; position: relative;
+  font-size: 12px; vertical-align: middle;
+}
+.editor-sheet td.selected { outline: 2px solid var(--brand-accent); outline-offset: -2px; z-index: 1; }
+.editor-sheet td.header-cell { background: #f7f9fb; font-weight: 600; }
+.editor-sheet td input {
+  width: 100%; height: 100%; border: 0; outline: 0; background: transparent;
+  padding: 2px 5px; font: inherit; color: inherit; text-align: inherit;
+}
+.editor-sheet td input:focus { background: #fffdf2; }
+.editor-sheet td.invalid { box-shadow: inset 0 0 0 2px #ff7875; }
+.editor-toolbar-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
+.field-form { display: flex; flex-direction: column; gap: 12px; }
+.field-form-item label { display: block; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
+.field-form-item .ant-input, .field-form-item .ant-select, .field-form-item .ant-picker, .field-form-item .ant-input-number { width: 100%; }
+.issue-list { display: flex; flex-direction: column; gap: 6px; }
+.issue-item { font-size: 12px; padding: 6px 8px; border-radius: 5px; background: #fff1f0; color: #a8071a; }
+.issue-item.warning { background: #fffbe6; color: #ad6800; }
+.save-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
+.save-status.saved { color: #389e0d; }
+.save-status.saving { color: #1677ff; }
+.save-status.error { color: #cf1322; }
+.save-status.conflict { color: #d46b08; }
+
+/* 资料预览 / 打印 */
+.preview-sheet-wrap { background: #eef1f4; padding: 24px; border-radius: 10px; overflow: auto; }
+.preview-sheet { background: #fff; margin: 0 auto; padding: 32px 36px; box-shadow: 0 2px 14px rgba(15,39,64,.14); }
+.preview-sheet h2 { text-align: center; margin-bottom: 18px; }
+.preview-info-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); gap: 8px 24px; margin-bottom: 16px; font-size: 13px; }
+.preview-table { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.preview-table td { border: 1px solid #7d8b99; padding: 5px 8px; vertical-align: middle; word-break: break-word; }
+.pdf-frame { width: 100%; min-height: 720px; border: 1px solid var(--border); border-radius: 8px; background: #525659; }
+.print-only { display: none; }
+
+@media (max-width: 1200px) {
+  .editor-body { grid-template-columns: 180px minmax(0, 1fr) 250px; }
+}
+@media (max-width: 992px) {
+  .content-wrapper { padding: 16px; }
+  .editor-body { grid-template-columns: minmax(0, 1fr); }
+  .editor-panel { max-height: 320px; }
+  .editor-panel.right-panel { order: 3; }
+  .editor-page { height: auto; }
+  .editor-sheet-wrap { min-height: 420px; }
+}
+@media (max-width: 640px) {
+  .app-logo-text span, .sider-footer { display: none; }
+  .page-title { font-size: 20px !important; }
+  .content-wrapper { padding: 12px; }
+}
+
+/* 暗色偏好（用户设置中切换） */
+body.theme-dark { --page-bg: #111b26; --card-bg: #1a2734; --text-main: #e6edf3; --text-secondary: #9aabbb; --border: #2b3c4d; }
+body.theme-dark .app-main, body.theme-dark .app-header, body.theme-dark .ant-card,
+body.theme-dark .editor-panel, body.theme-dark .editor-topbar, body.theme-dark .editor-toolbar-row { background: #1a2734 !important; color: #e6edf3; }
+body.theme-dark .ant-card-head, body.theme-dark .editor-panel-head { background: #1a2734 !important; border-color: #2b3c4d !important; }
+body.theme-dark .ant-table-thead > tr > th { background: #223343 !important; color: #e6edf3 !important; }
+body.theme-dark .editor-sheet, body.theme-dark .preview-sheet { background: #fff; color: #1c2b3a; }
+body.theme-dark .ant-input, body.theme-dark .ant-select-selector { background: #223343 !important; color: #e6edf3 !important; }

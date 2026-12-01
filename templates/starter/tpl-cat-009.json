@@ -1,0 +1,129 @@
+{
+  "template_code": "TPL-CAT-009",
+  "template_name": "资料目录表（示例）",
+  "category": "资料管理",
+  "professional_type": "通用",
+  "applicable_region": "示例（不限地区，请按项目所在地规定调整）",
+  "standard_reference": "示例表格，不引用具体规范条文；使用前请按项目适用标准核对",
+  "source_note": "原创示例模板（非商业模板库摘录、非任何法定资料表格）；适用地区：示例（不限地区，请按项目所在地规定调整）；适用专业：通用；版本：v1.0（2026-12）；示例数据标注：字段默认值与选项均以「示例」开头，仅用于演示填写，不构成真实工程记录、检验结果或验收结论，使用前请按项目实际与当地规定核对。",
+  "description": "用于登记工程资料条目与归档信息的示例表格，可按项目目录体系扩展。 所有示例文本仅演示填写方式。",
+  "field_schema": {
+    "fields": [
+      {
+        "name": "project_name",
+        "label": "工程名称",
+        "type": "autofill",
+        "required": true,
+        "autoFill": "project.name"
+      },
+      {
+        "name": "doc_no",
+        "label": "资料编号",
+        "type": "text",
+        "required": false,
+        "default": "示例：编号待填写"
+      },
+      {
+        "name": "doc_name",
+        "label": "资料名称",
+        "type": "text",
+        "required": true
+      },
+      {
+        "name": "doc_category",
+        "label": "资料类别",
+        "type": "select",
+        "required": false,
+        "options": [
+          "示例：施工管理",
+          "示例：质量控制",
+          "示例：安全管理"
+        ]
+      },
+      {
+        "name": "form_date",
+        "label": "形成日期",
+        "type": "date",
+        "required": false
+      },
+      {
+        "name": "pages",
+        "label": "页数",
+        "type": "number",
+        "required": false,
+        "min": 0
+      },
+      {
+        "name": "keeper",
+        "label": "保管人",
+        "type": "text",
+        "required": false,
+        "default": "示例：保管人姓名"
+      },
+      {
+        "name": "remark",
+        "label": "备注",
+        "type": "textarea",
+        "required": false,
+        "default": "示例：归档位置等待填写"
+      }
+    ]
+  },
+  "table_layout": {
+    "rows": 10,
+    "cols": 6,
+    "headerRows": 1,
+    "colWidths": [
+      16.7,
+      16.7,
+      16.7,
+      16.7,
+      16.7,
+      16.7
+    ],
+    "rowHeights": [
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0
+    ],
+    "merges": [
+      {
+        "r1": 0,
+        "c1": 0,
+        "r2": 0,
+        "c2": 5
+      }
+    ],
+    "styles": {
+      "A1": {
+        "bold": true,
+        "align": "center",
+        "font_size": 12
+      }
+    },
+    "freeze_header": true
+  },
+  "validation_rules": {
+    "rules": []
+  },
+  "print_config": {
+    "page_size": "A4",
+    "orientation": "portrait",
+    "margins": {
+      "top": 18,
+      "bottom": 18,
+      "left": 15,
+      "right": 15
+    },
+    "signature": true,
+    "font_size": 10
+  },
+  "publish": true
+}

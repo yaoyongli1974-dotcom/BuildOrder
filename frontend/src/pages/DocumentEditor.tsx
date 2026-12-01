@@ -1,0 +1,794 @@
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
+import {
+  Alert, Button, Descriptions, Divider, InputNumber, List, message, Modal, Popconfirm,
+  Select, Space, Tabs, Tag, Tooltip, Tree, Typography,
+} from 'antd';
+import type { DataNode } from 'antd/es/tree';
+import {
+  BoldOutlined,
+  CheckCircleOutlined,
+  CloudSyncOutlined,
+  BorderOuterOutlined,
+  CopyOutlined,
+  DownOutlined,
+  FileTextOutlined,
+  ItalicOutlined,
+  LoadingOutlined,
+  PaperClipOutlined,
+  PlusOutlined,
+  PrinterOutlined,
+  RedoOutlined,
+  ReloadOutlined,
+  SaveOutlined,
+  UndoOutlined,
+  UnderlineOutlined,
+} from '@ant-design/icons';
+import { useNavigate, useParams } from 'react-router-dom';
+import { documentsApi, categoriesApi } from '../api/documents';
+import { exportsApi, preferences } from '../api/misc';
+import { ApiException, getErrorMessage } from '../api/client';
+import { useAuthStore } from '../store/auth';
+import {
+  EmptyState, ErrorState, LoadingState, PageHeader, StatusTag,
+} from '../components';
+import { FieldPanel } from '../components/FieldPanel';
+import {
+  PrintSheet, SheetTable, applyPrintConfig, type NormalizedCell,
+} from '../components/SheetTable';
+import { CopyDocumentModal, MoveDocumentModal } from '../components/DocumentDialogs';
+import {
+  categoryOptions, cellKey, downloadBlob, formatDate, normalizeCell, parseCellKey,
+} from '../utils/format';
+import type {
+  CellStyle, CellValue, Category, DocumentDetail, FieldDef, MergeRange, ValidationIssue,
+} from '../types/api';
+
+const { Text } = Typography;
+
+interface Snapshot {
+  data: Record<string, unknown>;
+  cells: Record<string, NormalizedCell>;
+}
+
+interface History {
+  past: Snapshot[];
+  present: Snapshot;
+  future: Snapshot[];
+}
+
+type SaveStatus = 'idle' | 'saving' | 'saved' | 'error' | 'conflict';
+
+interface ConflictInfo {
+  server_version: number;
+  server_data?: Record<string, unknown>;
+  server_cells?: Record<string, CellValue>;
+}
+
+const draftKey = (id: string) => `zhuxu.draft.${id}`;
+
+function normalizeCells(raw: Record<string, CellValue> | undefined): Record<string, NormalizedCell> {
+  const result: Record<string, NormalizedCell> = {};
+  Object.entries(raw || {}).forEach(([key, value]) => {
+    result[key] = normalizeCell(value as CellValue);
+  });
+  return result;
+}
+
+function snapshotOf(detail: DocumentDetail): Snapshot {
+  return { data: { ...(detail.data || {}) }, cells: normalizeCells(detail.cells) };
+}
+
+function snapshotJson(snapshot: Snapshot): string {
+  return JSON.stringify(snapshot);
+}
+
+function selectionRange(
+  anchor?: string,
+  focus?: string,
+): { r1: number; c1: number; r2: number; c2: number } | null {
+  const a = anchor ? parseCellKey(anchor) : null;
+  const b = focus ? parseCellKey(focus) : null;
+  if (!a || !b) return null;
+  return {
+    r1: Math.min(a.row, b.row),
+    c1: Math.min(a.col, b.col),
+    r2: Math.max(a.row, b.row),
+    c2: Math.max(a.col, b.col),
+  };
+}
+
+function expandRange(range: { r1: number; c1: number; r2: number; c2: number } | null): Set<string> {
+  const set = new Set<string>();
+  if (!range) return set;
+  for (let r = range.r1; r <= range.r2; r += 1) {
+    for (let c = range.c1; c <= range.c2; c += 1) set.add(cellKey(r, c));
+  }
+  return set;
+}
+
+function SaveStatusView({
+  status,
+  message,
+  dirty,
+  onRetry,
+}: {
+  status: SaveStatus;
+  message?: string;
+  dirty: boolean;
+  onRetry?: () => void;
+}) {
+  if (status === 'saving') {
+    return <span className="save-status saving"><LoadingOutlined /> 保存中…</span>;
+  }
+  if (status === 'error') {
+    return (
+      <span className="save-status error">
+        <Alert type="error" showIcon message={<span>保存失败：{message}　<Button size="small" type="link" onClick={onRetry}>重试</Button></span>} style={{ padding: '2px 8px' }} />
+      </span>
+    );
+  }
+  if (status === 'conflict') {
+    return <span className="save-status conflict"><ReloadOutlined /> 版本冲突，需处理</span>;
+  }
+  if (dirty) return <span className="save-status conflict"><CloudSyncOutlined /> 有未保存修改</span>;
+  return <span className="save-status saved"><CheckCircleOutlined /> 已保存</span>;
+}
+
+export function DocumentEditorPage() {
+  const { id = '' } = useParams();
+  const navigate = useNavigate();
+  const queryClient = useQueryClient();
+  const prefs = useMemo(() => preferences.read(), []);
+  const user = useAuthStore((s) => s.user);
+
+  const [history, setHistory] = useState<History | null>(null);
+  const [version, setVersion] = useState(0);
+  const [savedSnapshot, setSavedSnapshot] = useState('');
+  const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
+  const [saveError, setSaveError] = useState('');
+  const [conflict, setConflict] = useState<ConflictInfo | null>(null);
+  const [issues, setIssues] = useState<ValidationIssue[]>([]);
+  const [anchor, setAnchor] = useState<string>();
+  const [focus, setFocus] = useState<string>();
+  const [selectedCategory, setSelectedCategory] = useState<string>();
+  const [copyOpen, setCopyOpen] = useState(false);
+  const [moveOpen, setMoveOpen] = useState(false);
+  const [pdfUrl, setPdfUrl] = useState<string>();
+  const initializedRef = useRef(false);
+  const saveFnRef = useRef<() => Promise<void>>(async () => {});
+
+  const { data: detail, isLoading, isError, refetch } = useQuery({
+    queryKey: ['document', id],
+    queryFn: () => documentsApi.get(id),
+  });
+
+  const { data: categories } = useQuery({
+    queryKey: ['categories', detail?.document.project_id],
+    queryFn: () => categoriesApi.list(detail!.document.project_id),
+    enabled: Boolean(detail?.document.project_id),
+  });
+
+  const { data: categoryDocs } = useQuery({
+    queryKey: ['documents', detail?.document.project_id, selectedCategory],
+    queryFn: () => documentsApi.list(detail!.document.project_id, { category_id: selectedCategory, page_size: 20 }),
+    enabled: Boolean(detail?.document.project_id && selectedCategory),
+  });
+
+  const current = history?.present;
+  const snapshotText = current ? snapshotJson(current) : '';
+  const dirty = Boolean(current && snapshotText !== savedSnapshot);
+  const fields: FieldDef[] = detail?.template.field_schema?.fields || [];
+  const layout = detail?.template.table_layout || { rows: 10, cols: 6, merges: [] };
+  const runtimeMerges = (current?.data.__merges as MergeRange[] | undefined) || [];
+  const merges = [...(layout.merges || []), ...runtimeMerges];
+  const range = selectionRange(anchor, focus);
+  const selectedKeys = useMemo(() => expandRange(range), [range]);
+
+  const commit = useCallback((mutate: (snapshot: Snapshot) => Snapshot) => {
+    setHistory((prev) => {
+      if (!prev) return prev;
+      return {
+        past: [...prev.past.slice(-59), prev.present],
+        present: mutate(prev.present),
+        future: [],
+      };
+    });
+  }, []);
+
+  const setCellValue = useCallback((key: string, value: string) => {
+    commit((snap) => ({ ...snap, cells: { ...snap.cells, [key]: { ...(snap.cells[key] || { style: {} }), value } } }));
+  }, [commit]);
+
+  const patchCellStyle = useCallback((patch: Partial<CellStyle>) => {
+    const keys = Array.from(selectedKeys);
+    if (!keys.length) {
+      message.info('请先点击选择一个单元格');
+      return;
+    }
+    commit((snap) => {
+      const cells = { ...snap.cells };
+      keys.forEach((key) => {
+        const cell = cells[key] || { value: '', style: {} };
+        cells[key] = { ...cell, style: { ...cell.style, ...patch } };
+      });
+      return { ...snap, cells };
+    });
+  }, [commit, selectedKeys]);
+
+  const setFieldValue = useCallback((name: string, value: unknown) => {
+    commit((snap) => ({ ...snap, data: { ...snap.data, [name]: value } }));
+  }, [commit]);
+
+  // 初始化：从服务端载入，或提示恢复本地草稿
+  useEffect(() => {
+    if (!detail || initializedRef.current || history) return;
+    initializedRef.current = true;
+    const server = snapshotOf(detail);
+    setVersion(detail.document.version);
+    const draftRaw = localStorage.getItem(draftKey(id));
+    if (draftRaw) {
+      try {
+        const draft = JSON.parse(draftRaw) as Snapshot & { version?: number };
+        if (draft.data && draft.cells && snapshotJson({ data: draft.data, cells: draft.cells }) !== snapshotJson(server)) {
+          Modal.confirm({
+            title: '发现未保存的编辑内容',
+            content: `检测到本机保存的草稿（版本 V${draft.version || detail.document.version}），是否恢复？选择“取消”将使用服务器最新版本。`,
+            okText: '恢复草稿',
+            cancelText: '使用服务器版本',
+            onOk: () => {
+              setHistory({ past: [], present: { data: draft.data, cells: draft.cells }, future: [] });
+              setVersion(draft.version || detail.document.version);
+              setSavedSnapshot(snapshotJson(server));
+            },
+            onCancel: () => {
+              setHistory({ past: [], present: server, future: [] });
+              setSavedSnapshot(snapshotJson(server));
+              localStorage.removeItem(draftKey(id));
+            },
+          });
+          return;
+        }
+      } catch {
+        localStorage.removeItem(draftKey(id));
+      }
+    }
+    setHistory({ past: [], present: server, future: [] });
+    setSavedSnapshot(snapshotJson(server));
+  }, [detail, history, id]);
+
+  // 本地草稿持久化（刷新恢复）
+  useEffect(() => {
+    if (!current) return;
+    if (!dirty) {
+      localStorage.removeItem(draftKey(id));
+    } else {
+      localStorage.setItem(draftKey(id), JSON.stringify({ ...current, version, savedAt: Date.now() }));
+    }
+  }, [current, dirty, id, version]);
+
+  const doSave = useCallback(
+    async (options?: { status?: string; reason?: string; force?: boolean }) => {
+      const snapshot = history?.present;
+      if (!snapshot || !detail) return;
+      setSaveStatus('saving');
+      setSaveError('');
+      try {
+        const result = await documentsApi.save(id, {
+          version: options?.force && conflict ? conflict.server_version : version,
+          data: snapshot.data,
+          cells: snapshot.cells,
+          status: options?.status,
+          reason: options?.reason,
+          change_summary: '在线编辑器保存',
+        });
+        setVersion(result.document.version);
+        setSavedSnapshot(snapshotJson(snapshot));
+        localStorage.removeItem(draftKey(id));
+        setSaveStatus('saved');
+        setConflict(null);
+        message.success(result.message || '保存成功');
+        queryClient.invalidateQueries({ queryKey: ['documents'] });
+        queryClient.setQueryData<DocumentDetail>(['document', id], (old) =>
+          old ? { ...old, document: result.document, data: snapshot.data, cells: snapshot.cells } : old,
+        );
+      } catch (error) {
+        if (error instanceof ApiException && error.status === 409) {
+          const details = (error.details || {}) as ConflictInfo;
+          setConflict({ ...details, server_version: details.server_version || version });
+          setSaveStatus('conflict');
+          message.error('保存冲突：资料已被其他用户修改');
+        } else {
+          setSaveError(getErrorMessage(error));
+          setSaveStatus('error');
+          message.error(getErrorMessage(error));
+        }
+      }
+    },
+    [detail, history, id, version, conflict, queryClient],
+  );
+  saveFnRef.current = doSave;
+
+  // 防抖自动保存
+  useEffect(() => {
+    if (!dirty || saveStatus === 'saving' || saveStatus === 'conflict') return;
+    const timer = window.setTimeout(() => void saveFnRef.current(), Math.max(1, prefs.autosaveSeconds) * 1000);
+    return () => window.clearTimeout(timer);
+  }, [snapshotText, dirty, saveStatus, prefs.autosaveSeconds]);
+
+  const reloadFromServer = async () => {
+    const result = await refetch();
+    if (!result.data) return;
+    const snapshot = snapshotOf(result.data);
+    setHistory({ past: [], present: snapshot, future: [] });
+    setVersion(result.data.document.version);
+    setSavedSnapshot(snapshotJson(snapshot));
+    localStorage.removeItem(draftKey(id));
+    setConflict(null);
+    setSaveStatus('saved');
+    setIssues([]);
+    message.success('已重新加载服务器版本');
+  };
+
+  // 快捷键：Ctrl+S 保存，Ctrl+Z / Ctrl+Shift+Z 撤销重做
+  useEffect(() => {
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (!(event.ctrlKey || event.metaKey)) return;
+      const key = event.key.toLowerCase();
+      if (key === 's') {
+        event.preventDefault();
+        void saveFnRef.current();
+      } else if (key === 'z') {
+        event.preventDefault();
+        setHistory((prev) => {
+          if (!prev) return prev;
+          if (event.shiftKey) {
+            if (!prev.future.length) return prev;
+            const next = prev.future[prev.future.length - 1];
+            return { past: [...prev.past, prev.present], present: next, future: prev.future.slice(0, -1) };
+          }
+          if (!prev.past.length) return prev;
+          const previous = prev.past[prev.past.length - 1];
+          return { past: prev.past.slice(0, -1), present: previous, future: [prev.present, ...prev.future] };
+        });
+      }
+    };
+    window.addEventListener('keydown', onKeyDown);
+    return () => window.removeEventListener('keydown', onKeyDown);
+  }, []);
+
+  const undo = () =>
+    setHistory((prev) => {
+      if (!prev?.past.length) return prev;
+      return {
+        past: prev.past.slice(0, -1),
+        present: prev.past[prev.past.length - 1],
+        future: [prev.present, ...prev.future],
+      };
+    });
+  const redo = () =>
+    setHistory((prev) => {
+      if (!prev?.future.length) return prev;
+      return {
+        past: [...prev.past, prev.present],
+        present: prev.future[0],
+        future: prev.future.slice(1),
+      };
+    });
+
+  const localIssues = useMemo(() => {
+    if (!current) return [];
+    return fields
+      .filter((field) => field.required)
+      .filter((field) => {
+        const value = current.data[field.name];
+        return value === undefined || value === null || value === '' || (Array.isArray(value) && !value.length);
+      })
+      .map((field) => ({ field: field.name, message: `必填字段「${field.label}」未填写`, severity: 'error' as const }));
+  }, [current, fields]);
+  const allIssues = useMemo(() => {
+    const merged = new Map<string, ValidationIssue>();
+    [...localIssues, ...issues].forEach((issue) => merged.set(issue.field, issue));
+    return Array.from(merged.values());
+  }, [localIssues, issues]);
+
+  const validateMutation = useMutation({
+    mutationFn: () => documentsApi.validate(id),
+    onSuccess: (result) => {
+      setIssues(result.issues);
+      message[result.valid ? 'success' : 'warning'](
+        result.valid ? '校验通过，所有必填项与规则均满足' : `发现 ${result.issues.length} 项问题`,
+      );
+    },
+    onError: (e) => message.error(getErrorMessage(e)),
+  });
+
+  const doExport = async (type: 'pdf' | 'xlsx', preview = false) => {
+    try {
+      const job = await exportsApi.create(id, type);
+      if (job.status !== 'done') {
+        message.warning('导出任务尚未完成，请稍后在版本历史页面刷新后重试');
+        return;
+      }
+      const { blob, fileName } = await exportsApi.download(job.id);
+      if (preview && type === 'pdf') {
+        if (pdfUrl) URL.revokeObjectURL(pdfUrl);
+        setPdfUrl(URL.createObjectURL(blob));
+      } else {
+        downloadBlob(blob, fileName);
+        message.success(`${type.toUpperCase()} 文件已下载`);
+      }
+    } catch (error) {
+      message.error(getErrorMessage(error));
+    }
+  };
+
+  const doPrint = () => {
+    const cleanup = applyPrintConfig(detail?.template.print_config);
+    window.print();
+    window.setTimeout(cleanup, 1000);
+  };
+
+  const completeDocument = async () => {
+    const validation = await validateMutation.mutateAsync();
+    if (!validation.valid || localIssues.length) {
+      message.error('请先修正校验问题后再标记完成');
+      return;
+    }
+    const target = detail?.document.status === 'completed' ? 'editing' : 'completed';
+    await doSave({ status: target, reason: target === 'completed' ? '编辑完成后标记完成' : '重新打开编辑' });
+    refetch();
+  };
+
+  const mergeSelection = () => {
+    if (!range || range.r1 === range.r2 && range.c1 === range.c2) {
+      message.info('请按住 Shift 选择多个单元格后再合并');
+      return;
+    }
+    commit((snap) => {
+      const existing = (snap.data.__merges as MergeRange[] | undefined) || [];
+      const overlaps = existing.some((m) =>
+        !(range.r2 < m.r1 || range.r1 > m.r2 || range.c2 < m.c1 || range.c1 > m.c2),
+      );
+      if (overlaps) return snap;
+      return { ...snap, data: { ...snap.data, __merges: [...existing, range] } };
+    });
+    message.success('已合并所选单元格');
+  };
+
+  const unmergeSelection = () => {
+    if (!anchor) return;
+    const pos = parseCellKey(anchor);
+    if (!pos) return;
+    commit((snap) => {
+      const existing = (snap.data.__merges as MergeRange[] | undefined) || [];
+      return {
+        ...snap,
+        data: {
+          ...snap.data,
+          __merges: existing.filter((m) =>
+            !(pos.row >= m.r1 && pos.row <= m.r2 && pos.col >= m.c1 && pos.col <= m.c2),
+          ),
+        },
+      };
+    });
+    message.success('已取消合并');
+  };
+
+  const categoryTree: DataNode[] = (categories || []).map((category: Category) => ({
+    key: category.id,
+    title: `${category.name}（${category.document_count}）`,
+    children: (category.children || []).map((child) => ({
+      key: child.id,
+      title: `${child.name}（${child.document_count}）`,
+    })),
+  }));
+
+  if (isLoading) return <LoadingState />;
+  if (isError || !detail || !history || !current) {
+    return <ErrorState message="资料详情加载失败" onRetry={() => { initializedRef.current = false; setHistory(null); void refetch(); }} />;
+  }
+
+  const doc = detail.document;
+  const readonly = doc.status === 'archived' || doc.status === 'completed';
+
+  return (
+    <>
+      <PageHeader
+        title={doc.title}
+        subtitle={
+          <Space size={8} wrap>
+            <StatusTag status={doc.status} />
+            <Text type="secondary">版本 V{doc.version} · 模板 {detail.template.template_name} V{detail.template.version}</Text>
+          </Space>
+        }
+        backTo={`/projects/${doc.project_id}`}
+        extra={
+          <Space wrap>
+            <Button size="small" icon={<CopyOutlined />} onClick={() => setCopyOpen(true)}>复制</Button>
+            <Button size="small" icon={<PaperClipOutlined />} onClick={() => navigate(`/documents/${id}/attachments`)}>附件</Button>
+            <Button size="small" onClick={() => navigate(`/documents/${id}/versions`)}>版本历史</Button>
+          </Space>
+        }
+      />
+
+      <div className="editor-page">
+        <div className="editor-topbar">
+          <div className="editor-title">
+            {doc.title}
+            <small>工程 {String(detail.project_info.name || '—')} · 最后更新 {formatDate(doc.updated_at, true)}</small>
+          </div>
+          <SaveStatusView status={saveStatus} message={saveError} dirty={dirty} onRetry={() => void doSave()} />
+          <Tooltip title={`快捷键 Ctrl+S，自动保存间隔 ${prefs.autosaveSeconds} 秒`}>
+            <Button type="primary" icon={<SaveOutlined />} disabled={readonly} loading={saveStatus === 'saving'} onClick={() => void doSave()}>
+              保存
+            </Button>
+          </Tooltip>
+          <Button icon={<UndoOutlined />} disabled={!history.past.length} onClick={undo}>撤销</Button>
+          <Button icon={<RedoOutlined />} disabled={!history.future.length} onClick={redo}>重做</Button>
+          <Button icon={<ReloadOutlined />} loading={validateMutation.isPending} onClick={() => validateMutation.mutate()}>校验</Button>
+          <Button icon={<FileTextOutlined />} onClick={async () => { if (dirty) await doSave(); navigate(`/documents/${id}/preview`); }}>预览</Button>
+          <Button icon={<ReloadOutlined />} loading={validateMutation.isPending} onClick={() => void doExport('pdf', true)}>PDF 预览</Button>
+          <Button icon={<DownOutlined />} onClick={() => void doExport('xlsx')}>导出 Excel</Button>
+          <Button icon={<PrinterOutlined />} onClick={doPrint}>打印</Button>
+          {doc.status === 'completed' ? (
+            <Popconfirm title="重新编辑" description="将资料状态改为编制中，确认继续？" onConfirm={() => void completeDocument()}>
+              <Button>重新编辑</Button>
+            </Popconfirm>
+          ) : (
+            <Button type="primary" ghost onClick={() => void completeDocument()}>标记完成</Button>
+          )}
+          <Button onClick={() => setMoveOpen(true)} disabled={readonly}>移动</Button>
+        </div>
+
+        <div className="editor-toolbar-row">
+          <Text type="secondary" style={{ fontSize: 12, minWidth: 70 }}>{anchor || '未选择'}</Text>
+          <Tooltip title="加粗"><Button size="small" type={current.cells[anchor || '']?.style?.bold ? 'primary' : 'default'} icon={<BoldOutlined />} disabled={!anchor} onClick={() => patchCellStyle({ bold: !current.cells[anchor || '']?.style?.bold })} /></Tooltip>
+          <Tooltip title="斜体"><Button size="small" type={current.cells[anchor || '']?.style?.italic ? 'primary' : 'default'} icon={<ItalicOutlined />} disabled={!anchor} onClick={() => patchCellStyle({ italic: !current.cells[anchor || '']?.style?.italic })} /></Tooltip>
+          <Tooltip title="下划线"><Button size="small" type={current.cells[anchor || '']?.style?.underline ? 'primary' : 'default'} icon={<UnderlineOutlined />} disabled={!anchor} onClick={() => patchCellStyle({ underline: !current.cells[anchor || '']?.style?.underline })} /></Tooltip>
+          <Select
+            size="small"
+            style={{ width: 92 }}
+            placeholder="字号"
+            value={current.cells[anchor || '']?.style?.fontSize || undefined}
+            disabled={!anchor}
+            onChange={(fontSize: number) => patchCellStyle({ fontSize })}
+            options={[9, 10, 11, 12, 14, 16, 18].map((v) => ({ value: v, label: `${v} pt` }))}
+          />
+          <Select
+            size="small"
+            style={{ width: 92 }}
+            placeholder="对齐"
+            value={current.cells[anchor || '']?.style?.align || undefined}
+            disabled={!anchor}
+            onChange={(align: CellStyle['align']) => patchCellStyle({ align })}
+            options={[
+              { value: 'left', label: '左对齐' },
+              { value: 'center', label: '居中' },
+              { value: 'right', label: '右对齐' },
+            ]}
+          />
+          <Tooltip title="边框"><Button size="small" type={current.cells[anchor || '']?.style?.border ? 'primary' : 'default'} icon={<BorderOuterOutlined />} disabled={!anchor} onClick={() => patchCellStyle({ border: !current.cells[anchor || '']?.style?.border })} /></Tooltip>
+          <label style={{ fontSize: 12 }}>
+            背景
+            <input
+              type="color"
+              disabled={!anchor}
+              style={{ width: 28, height: 24, marginLeft: 4, verticalAlign: 'middle' }}
+              value={current.cells[anchor || '']?.style?.background || '#ffffff'}
+              onChange={(e) => patchCellStyle({ background: e.target.value })}
+            />
+          </label>
+          <Button size="small" disabled={!anchor} onClick={mergeSelection}>合并单元格</Button>
+          <Button size="small" disabled={!anchor} onClick={unmergeSelection}>取消合并</Button>
+          <Text type="secondary" style={{ fontSize: 11 }}>Shift 点击可选择区域</Text>
+        </div>
+
+        <div className="editor-body">
+          <aside className="editor-panel">
+            <div className="editor-panel-head">
+              <span>资料目录</span>
+              <Tooltip title="在项目资料页新建资料"><Button size="small" type="text" icon={<PlusOutlined />} onClick={() => navigate(`/projects/${doc.project_id}/categories`)} /></Tooltip>
+            </div>
+            <div className="editor-panel-body">
+              <Tree
+                treeData={categoryTree}
+                blockNode
+                defaultExpandAll
+                selectedKeys={selectedCategory ? [selectedCategory] : []}
+                onSelect={(keys) => setSelectedCategory(String(keys[0] || ''))}
+              />
+              <Divider style={{ margin: '12px 0' }} />
+              <Text type="secondary" style={{ fontSize: 12 }}>{selectedCategory ? '当前目录资料' : '选择一个目录查看资料'}</Text>
+              {selectedCategory && (
+                <List
+                  size="small"
+                  style={{ marginTop: 8 }}
+                  dataSource={categoryDocs?.items || []}
+                  locale={{ emptyText: '该目录暂无资料' }}
+                  renderItem={(item) => (
+                    <List.Item>
+                      <Button
+                        type="link"
+                        size="small"
+                        style={{ padding: 0, textAlign: 'left' }}
+                        onClick={() => navigate(`/documents/${item.id}/edit`)}
+                      >
+                        {item.title}
+                      </Button>
+                    </List.Item>
+                  )}
+                />
+              )}
+            </div>
+          </aside>
+
+          <main className="editor-center">
+            <div className="editor-sheet-wrap">
+              <SheetTable
+                layout={layout}
+                cells={current.cells}
+                merges={merges}
+                editable={!readonly}
+                selectedKeys={selectedKeys}
+                invalidKeys={new Set(allIssues.map((i) => i.field).filter((f) => parseCellKey(f)))}
+                onSelect={(key, shift) => {
+                  if (shift) setFocus(key);
+                  else { setAnchor(key); setFocus(key); }
+                }}
+                onChange={setCellValue}
+              />
+            </div>
+            {allIssues.length > 0 && (
+              <Alert
+                type="warning"
+                showIcon
+                message={`发现 ${allIssues.length} 项校验提示`}
+                description={
+                  <div className="issue-list">
+                    {allIssues.map((issue, index) => (
+                      <div className={`issue-item ${issue.severity}`} key={`${issue.field}-${index}`}>{issue.message}</div>
+                    ))}
+                  </div>
+                }
+              />
+            )}
+          </main>
+
+          <aside className="editor-panel right-panel">
+            <div className="editor-panel-head">
+              <span>工程信息与字段</span>
+              <Tag>{fields.length} 个字段</Tag>
+            </div>
+            <Tabs
+              size="small"
+              items={[
+                {
+                  key: 'fields',
+                  label: '字段填写',
+                  children: (
+                    <div className="editor-panel-body">
+                      {readonly ? (
+                        <Alert type="info" showIcon message="当前资料为只读状态，无法修改内容" />
+                      ) : null}
+                      <FieldPanel
+                        fields={fields}
+                        data={current.data}
+                        computed={detail.computed || {}}
+                        issues={allIssues}
+                        disabled={readonly}
+                        showTips={prefs.showFieldTips}
+                        onChange={setFieldValue}
+                      />
+                    </div>
+                  ),
+                },
+                {
+                  key: 'info',
+                  label: '工程信息',
+                  children: (
+                    <div className="editor-panel-body">
+                      <Descriptions column={1} size="small" bordered>
+                        {Object.entries(detail.project_info || {}).filter(([, v]) => typeof v !== 'object').map(([key, value]) => (
+                          <Descriptions.Item key={key} label={key}>{String(value ?? '—')}</Descriptions.Item>
+                        ))}
+                      </Descriptions>
+                    </div>
+                  ),
+                },
+                {
+                  key: 'issues',
+                  label: `校验 (${allIssues.length})`,
+                  children: (
+                    <div className="editor-panel-body">
+                      {allIssues.length === 0 ? (
+                        <EmptyState description="暂无校验问题" />
+                      ) : (
+                        <div className="issue-list">
+                          {allIssues.map((issue, index) => (
+                            <div className={`issue-item ${issue.severity}`} key={`${issue.field}-${index}`}>
+                              <strong>{issue.field}</strong>：{issue.message}
+                            </div>
+                          ))}
+                        </div>
+                      )}
+                    </div>
+                  ),
+                },
+              ]}
+            />
+          </aside>
+        </div>
+      </div>
+
+      <PrintSheet
+        title={doc.title}
+        projectInfo={detail.project_info || {}}
+        fields={fields}
+        data={current.data}
+        layout={layout}
+        cells={current.cells}
+        merges={merges}
+        printConfig={detail.template.print_config}
+      />
+
+      <Modal
+        title="保存冲突"
+        open={Boolean(conflict)}
+        onCancel={() => setConflict(null)}
+        footer={[
+          <Button key="reload" icon={<ReloadOutlined />} onClick={() => void reloadFromServer()}>重新加载服务器版本</Button>,
+          <Button
+            key="overwrite"
+            type="primary"
+            danger
+            onClick={() => { setConflict(null); void doSave({ force: true, reason: '冲突后保留本地修改' }); }}
+          >
+            保留我的修改并覆盖
+          </Button>,
+        ]}
+        width={640}
+      >
+        <Alert
+          type="error"
+          showIcon
+          message={`服务器当前版本为 V${conflict?.server_version || '?'}，本地基于 V${version} 修改`}
+          description="为避免互相覆盖，请选择重新加载服务器版本（将丢失本地未保存修改），或使用服务器版本号覆盖保存（将覆盖其他用户的修改）。"
+        />
+        {conflict?.server_data && (
+          <div style={{ marginTop: 12 }}>
+            <Text type="secondary">服务器数据摘要：</Text>
+            <pre style={{ maxHeight: 200, overflow: 'auto', background: '#f5f7f9', padding: 10, fontSize: 12 }}>
+              {JSON.stringify(conflict.server_data, null, 2)}
+            </pre>
+          </div>
+        )}
+      </Modal>
+
+      <Modal
+        title="PDF 预览（后端生成）"
+        open={Boolean(pdfUrl)}
+        onCancel={() => { if (pdfUrl) URL.revokeObjectURL(pdfUrl); setPdfUrl(undefined); }}
+        footer={null}
+        width={900}
+        destroyOnClose
+      >
+        {pdfUrl && <iframe className="pdf-frame" src={pdfUrl} title="PDF 预览" />}
+      </Modal>
+
+      <CopyDocumentModal
+        documentId={id}
+        open={copyOpen}
+        onClose={() => setCopyOpen(false)}
+        onDone={(newDoc) => navigate(`/documents/${newDoc.id}/edit`)}
+      />
+      <MoveDocumentModal
+        documentId={id}
+        currentCategoryId={doc.category_id}
+        open={moveOpen}
+        onClose={() => setMoveOpen(false)}
+        onDone={() => refetch()}
+      />
+    </>
+  );
+}

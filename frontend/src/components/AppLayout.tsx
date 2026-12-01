@@ -1,0 +1,172 @@
+import { useMemo, useState } from 'react';
+import { Avatar, Button, Dropdown, Layout, Menu, Typography, message } from 'antd';
+import {
+  AppstoreOutlined,
+  AuditOutlined,
+  BookOutlined,
+  DatabaseOutlined,
+  FileTextOutlined,
+  LogoutOutlined,
+  MenuFoldOutlined,
+  MenuUnfoldOutlined,
+  SettingOutlined,
+  TeamOutlined,
+  UserOutlined,
+} from '@ant-design/icons';
+import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
+import { authApi } from '../api/auth';
+import { useAuthStore } from '../store/auth';
+import { getErrorMessage } from '../api/client';
+import { ROLE_LABELS } from '../utils/format';
+
+const { Sider, Header, Content } = Layout;
+const { Text } = Typography;
+
+interface NavItem {
+  key: string;
+  icon: React.ReactNode;
+  label: string;
+  path: string;
+}
+
+const NAV_ITEMS: NavItem[] = [
+  { key: 'dashboard', icon: <AppstoreOutlined />, label: '工作台', path: '/' },
+  { key: 'projects', icon: <DatabaseOutlined />, label: '工程项目', path: '/projects' },
+  { key: 'templates', icon: <BookOutlined />, label: '资料模板', path: '/templates' },
+  { key: 'settings', icon: <SettingOutlined />, label: '用户设置', path: '/settings' },
+];
+
+export const PROJECT_NAV_ITEMS: NavItem[] = [
+  { key: 'detail', icon: <FileTextOutlined />, label: '项目概览', path: '' },
+  { key: 'structure', icon: <AppstoreOutlined />, label: '工程结构', path: '/structure' },
+  { key: 'categories', icon: <FileTextOutlined />, label: '资料目录', path: '/categories' },
+  { key: 'members', icon: <TeamOutlined />, label: '成员权限', path: '/members' },
+  { key: 'audit', icon: <AuditOutlined />, label: '操作审计', path: '/audit' },
+];
+
+export function AppLayout() {
+  const navigate = useNavigate();
+  const location = useLocation();
+  const user = useAuthStore((s) => s.user);
+  const clearAuth = useAuthStore((s) => s.clearAuth);
+  const [collapsed, setCollapsed] = useState(false);
+
+  const selectedKey = useMemo(() => {
+    if (location.pathname.startsWith('/projects/')) {
+      const parts = location.pathname.split('/');
+      const sub = parts[3] || 'detail';
+      return `project:${sub}`;
+    }
+    if (location.pathname.startsWith('/projects')) return 'projects';
+    if (location.pathname.startsWith('/templates')) return 'templates';
+    if (location.pathname.startsWith('/settings')) return 'settings';
+    if (location.pathname.startsWith('/documents')) return 'projects';
+    return 'dashboard';
+  }, [location.pathname]);
+
+  const menuItems = useMemo(
+    () =>
+      NAV_ITEMS.map((item) => ({
+        key: item.key,
+        icon: item.icon,
+        label: <Link to={item.path}>{item.label}</Link>,
+      })),
+    [],
+  );
+
+  const doLogout = async () => {
+    try {
+      await authApi.logout();
+    } catch {
+      // 即使撤销令牌失败，也要清除本地会话
+    } finally {
+      clearAuth();
+      message.success('已退出登录');
+      navigate('/login', { replace: true });
+    }
+  };
+
+  const userMenu = {
+    items: [
+      {
+        key: 'settings',
+        icon: <SettingOutlined />,
+        label: '用户设置',
+        onClick: () => navigate('/settings'),
+      },
+      { type: 'divider' as const },
+      {
+        key: 'logout',
+        icon: <LogoutOutlined />,
+        label: '退出登录',
+        onClick: doLogout,
+      },
+    ],
+  };
+
+  return (
+    <Layout className="app-layout">
+      <Sider
+        className="app-sider"
+        collapsible
+        collapsed={collapsed}
+        onCollapse={setCollapsed}
+        breakpoint="lg"
+        trigger={null}
+        width={228}
+        collapsedWidth={72}
+        theme="dark"
+      >
+        <div className="app-logo" onClick={() => navigate('/')} role="button" tabIndex={0}>
+          <div className="app-logo-mark">筑</div>
+          {!collapsed && (
+            <div className="app-logo-text">
+              <strong>筑序</strong>
+              <span>建筑资料云</span>
+            </div>
+          )}
+        </div>
+        <Menu
+          theme="dark"
+          mode="inline"
+          selectedKeys={[selectedKey]}
+          items={menuItems}
+          className="app-menu"
+        />
+        {!collapsed && (
+          <div className="sider-footer">
+            <Text type="secondary">v1.0 · 资料全过程管理</Text>
+          </div>
+        )}
+      </Sider>
+      <Layout className="app-main">
+        <Header className="app-header">
+          <Button
+            type="text"
+            icon={collapsed ? <MenuUnfoldOutlined /> : <MenuFoldOutlined />}
+            onClick={() => setCollapsed(!collapsed)}
+            className="collapse-button"
+            aria-label="切换侧边栏"
+          />
+          <div className="header-spacer" />
+          <Dropdown menu={userMenu} placement="bottomRight">
+            <button type="button" className="user-chip">
+              <Avatar size="small" icon={<UserOutlined />} className="user-avatar" />
+              <span className="user-name">{user?.full_name || user?.username || '用户'}</span>
+              <span className="user-role">{ROLE_LABELS[user?.role || ''] || '成员'}</span>
+            </button>
+          </Dropdown>
+        </Header>
+        <Content className="app-content">
+          <div className="content-wrapper">
+            <Outlet />
+          </div>
+        </Content>
+      </Layout>
+    </Layout>
+  );
+}
+
+export function showError(err: unknown) {
+  message.error(getErrorMessage(err));
+}

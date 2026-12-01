@@ -1,0 +1,56 @@
+name: CI
+
+on:
+  push:
+  pull_request:
+
+jobs:
+  backend:
+    name: 后端 pytest（真实 API / 数据库 / 文件）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: 安装依赖
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements.txt
+      - name: pytest -q
+        run: pytest -q
+
+  templates:
+    name: 模板 JSON Schema 与合规校验
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: 校验全部 starter 模板
+        # 脚本为纯标准库实现；若环境有 jsonschema 会额外做严格 Schema 校验
+        run: python3 scripts/validate_templates.py --dir templates/starter --schema templates/schemas/template.schema.json
+
+  frontend:
+    name: 前端 typecheck / test
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: 安装依赖
+        run: npm ci
+      - name: npm run typecheck
+        run: npm run typecheck
+      - name: npm run test
+        run: npm run test
+      - name: npm run build
+        run: npm run build

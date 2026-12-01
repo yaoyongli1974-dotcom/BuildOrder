@@ -1,0 +1,133 @@
+{
+  "template_code": "TPL-SAF-011",
+  "template_name": "安全文明施工检查记录（示例）",
+  "category": "安全管理",
+  "professional_type": "建筑工程",
+  "applicable_region": "示例（不限地区，请按项目所在地规定调整）",
+  "standard_reference": "示例表格，不引用具体规范条文；使用前请按项目适用标准核对",
+  "source_note": "原创示例模板（非商业模板库摘录、非任何法定资料表格）；适用地区：示例（不限地区，请按项目所在地规定调整）；适用专业：建筑工程；版本：v1.0（2026-12）；示例数据标注：字段默认值与选项均以「示例」开头，仅用于演示填写，不构成真实工程记录、检验结果或验收结论，使用前请按项目实际与当地规定核对。",
+  "description": "安全文明施工检查示例表格，检查项使用动态表格，不预置任何检查结论。 所有示例文本仅演示填写方式。",
+  "field_schema": {
+    "fields": [
+      {
+        "name": "project_name",
+        "label": "工程名称",
+        "type": "autofill",
+        "required": true,
+        "autoFill": "project.name"
+      },
+      {
+        "name": "check_date",
+        "label": "检查日期",
+        "type": "date",
+        "required": true
+      },
+      {
+        "name": "area",
+        "label": "检查区域",
+        "type": "text",
+        "required": false,
+        "default": "示例：检查区域待填写"
+      },
+      {
+        "name": "check_items",
+        "label": "检查项目",
+        "type": "dynamic_table",
+        "required": false,
+        "columns": [
+          {
+            "name": "item_name",
+            "label": "检查项目"
+          },
+          {
+            "name": "site_note",
+            "label": "现场情况"
+          },
+          {
+            "name": "action",
+            "label": "整改要求"
+          }
+        ]
+      },
+      {
+        "name": "inspector",
+        "label": "检查人",
+        "type": "text",
+        "required": false,
+        "default": "示例：检查人姓名"
+      },
+      {
+        "name": "owner",
+        "label": "整改负责人",
+        "type": "text",
+        "required": false,
+        "default": "示例：负责人姓名"
+      },
+      {
+        "name": "due_date",
+        "label": "整改期限",
+        "type": "date",
+        "required": false
+      }
+    ]
+  },
+  "table_layout": {
+    "rows": 12,
+    "cols": 6,
+    "headerRows": 1,
+    "colWidths": [
+      16.7,
+      16.7,
+      16.7,
+      16.7,
+      16.7,
+      16.7
+    ],
+    "rowHeights": [
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0
+    ],
+    "merges": [
+      {
+        "r1": 0,
+        "c1": 0,
+        "r2": 0,
+        "c2": 5
+      }
+    ],
+    "styles": {
+      "A1": {
+        "bold": true,
+        "align": "center",
+        "font_size": 12
+      }
+    },
+    "freeze_header": true
+  },
+  "validation_rules": {
+    "rules": []
+  },
+  "print_config": {
+    "page_size": "A4",
+    "orientation": "portrait",
+    "margins": {
+      "top": 18,
+      "bottom": 18,
+      "left": 15,
+      "right": 15
+    },
+    "signature": true,
+    "font_size": 10
+  },
+  "publish": true
+}

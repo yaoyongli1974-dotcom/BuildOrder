@@ -1,0 +1,174 @@
+{
+  "template_code": "TPL-BASE-001",
+  "template_name": "工程基本信息表（示例）",
+  "category": "基础信息",
+  "professional_type": "通用（建筑/市政）",
+  "applicable_region": "示例（不限地区，请按项目所在地规定调整）",
+  "standard_reference": "示例表格，不引用具体规范条文；使用前请按项目适用标准核对",
+  "source_note": "原创示例模板（非商业模板库摘录、非任何法定资料表格）；适用地区：示例（不限地区，请按项目所在地规定调整）；适用专业：通用（建筑/市政）；版本：v1.0（2026-12）；示例数据标注：字段默认值与选项均以「示例」开头，仅用于演示填写，不构成真实工程记录、检验结果或验收结论，使用前请按项目实际与当地规定核对。",
+  "description": "集中展示项目基本信息字段与自动填充能力，新建资料时由项目档案自动带入，便于核对与补充。 所有示例文本仅演示填写方式。",
+  "field_schema": {
+    "fields": [
+      {
+        "name": "project_name",
+        "label": "工程名称",
+        "type": "autofill",
+        "required": true,
+        "autoFill": "project.name"
+      },
+      {
+        "name": "project_code",
+        "label": "工程编号",
+        "type": "autofill",
+        "required": true,
+        "autoFill": "project.code"
+      },
+      {
+        "name": "build_unit",
+        "label": "建设单位",
+        "type": "autofill",
+        "required": true,
+        "autoFill": "project.build_unit"
+      },
+      {
+        "name": "construction_unit",
+        "label": "施工单位",
+        "type": "autofill",
+        "required": true,
+        "autoFill": "project.construction_unit"
+      },
+      {
+        "name": "supervision_unit",
+        "label": "监理单位",
+        "type": "autofill",
+        "required": false,
+        "autoFill": "project.supervision_unit"
+      },
+      {
+        "name": "design_unit",
+        "label": "设计单位",
+        "type": "autofill",
+        "required": false,
+        "autoFill": "project.design_unit"
+      },
+      {
+        "name": "survey_unit",
+        "label": "勘察单位",
+        "type": "autofill",
+        "required": false,
+        "autoFill": "project.survey_unit"
+      },
+      {
+        "name": "project_address",
+        "label": "工程地点",
+        "type": "autofill",
+        "required": false,
+        "autoFill": "project.address"
+      },
+      {
+        "name": "project_manager",
+        "label": "项目负责人",
+        "type": "autofill",
+        "required": false,
+        "autoFill": "project.project_manager"
+      },
+      {
+        "name": "start_date",
+        "label": "计划开工日期",
+        "type": "autofill",
+        "required": false,
+        "autoFill": "project.start_date"
+      },
+      {
+        "name": "planned_end_date",
+        "label": "计划竣工日期",
+        "type": "autofill",
+        "required": false,
+        "autoFill": "project.planned_end_date"
+      },
+      {
+        "name": "structure_type",
+        "label": "结构形式",
+        "type": "text",
+        "required": false,
+        "default": "示例：框架结构"
+      },
+      {
+        "name": "floors",
+        "label": "层数",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "building_area",
+        "label": "建筑面积（㎡）",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "remark",
+        "label": "备注",
+        "type": "textarea",
+        "required": false,
+        "default": "示例：本表由项目档案自动填充，请核对后补充实际内容"
+      }
+    ]
+  },
+  "table_layout": {
+    "rows": 10,
+    "cols": 6,
+    "headerRows": 1,
+    "colWidths": [
+      16.7,
+      16.7,
+      16.7,
+      16.7,
+      16.7,
+      16.7
+    ],
+    "rowHeights": [
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0
+    ],
+    "merges": [
+      {
+        "r1": 0,
+        "c1": 0,
+        "r2": 0,
+        "c2": 5
+      }
+    ],
+    "styles": {
+      "A1": {
+        "bold": true,
+        "align": "center",
+        "font_size": 12
+      }
+    },
+    "freeze_header": true
+  },
+  "validation_rules": {
+    "rules": []
+  },
+  "print_config": {
+    "page_size": "A4",
+    "orientation": "portrait",
+    "margins": {
+      "top": 18,
+      "bottom": 18,
+      "left": 15,
+      "right": 15
+    },
+    "signature": true,
+    "font_size": 10
+  },
+  "publish": true
+}

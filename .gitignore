@@ -1,0 +1,28 @@
+# 依赖与虚拟环境
+**/.venv/
+**/node_modules/
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+# 环境变量与密钥
+.env
+.env.*
+!.env.example
+# 运行时数据
+*.db
+*.sqlite3
+*.log
+logs/*
+!logs/.gitkeep
+backups/*
+!backups/.gitkeep
+backend/uploads/
+# 前端构建
+frontend/dist/
+frontend/.vite/
+# 编辑器/系统
+.vscode/
+.idea/
+.DS_Store
+.playwright-mcp/

@@ -1,0 +1,142 @@
+{
+  "template_code": "TPL-CON-003",
+  "template_name": "施工日志基础表（示例）",
+  "category": "施工管理",
+  "professional_type": "建筑工程",
+  "applicable_region": "示例（不限地区，请按项目所在地规定调整）",
+  "standard_reference": "示例表格，不引用具体规范条文；使用前请按项目适用标准核对",
+  "source_note": "原创示例模板（非商业模板库摘录、非任何法定资料表格）；适用地区：示例（不限地区，请按项目所在地规定调整）；适用专业：建筑工程；版本：v1.0（2026-12）；示例数据标注：字段默认值与选项均以「示例」开头，仅用于演示填写，不构成真实工程记录、检验结果或验收结论，使用前请按项目实际与当地规定核对。",
+  "description": "记录每日施工基本情况的原创示例表格，可补充实际天气、作业内容与人员机械信息。 所有示例文本仅演示填写方式。",
+  "field_schema": {
+    "fields": [
+      {
+        "name": "project_name",
+        "label": "工程名称",
+        "type": "autofill",
+        "required": true,
+        "autoFill": "project.name"
+      },
+      {
+        "name": "log_date",
+        "label": "日期",
+        "type": "date",
+        "required": true
+      },
+      {
+        "name": "weather",
+        "label": "天气",
+        "type": "select",
+        "required": false,
+        "options": [
+          "示例：晴",
+          "示例：阴",
+          "示例：小雨"
+        ]
+      },
+      {
+        "name": "temperature",
+        "label": "气温（℃）",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "work_content",
+        "label": "施工内容",
+        "type": "textarea",
+        "required": false,
+        "default": "示例：当日施工内容待填写"
+      },
+      {
+        "name": "worker_count",
+        "label": "出勤人数",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "machine_note",
+        "label": "机械使用",
+        "type": "text",
+        "required": false,
+        "default": "示例：机械设备使用情况待填写"
+      },
+      {
+        "name": "progress_note",
+        "label": "进度情况",
+        "type": "text",
+        "required": false,
+        "default": "示例：实际进度待填写"
+      },
+      {
+        "name": "safety_note",
+        "label": "安全与文明施工",
+        "type": "textarea",
+        "required": false,
+        "default": "示例：当日安全巡查情况待填写"
+      },
+      {
+        "name": "recorder",
+        "label": "记录人",
+        "type": "text",
+        "required": false,
+        "default": "示例：记录人姓名"
+      }
+    ]
+  },
+  "table_layout": {
+    "rows": 10,
+    "cols": 6,
+    "headerRows": 1,
+    "colWidths": [
+      16.7,
+      16.7,
+      16.7,
+      16.7,
+      16.7,
+      16.7
+    ],
+    "rowHeights": [
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0
+    ],
+    "merges": [
+      {
+        "r1": 0,
+        "c1": 0,
+        "r2": 0,
+        "c2": 5
+      }
+    ],
+    "styles": {
+      "A1": {
+        "bold": true,
+        "align": "center",
+        "font_size": 12
+      }
+    },
+    "freeze_header": true
+  },
+  "validation_rules": {
+    "rules": []
+  },
+  "print_config": {
+    "page_size": "A4",
+    "orientation": "portrait",
+    "margins": {
+      "top": 18,
+      "bottom": 18,
+      "left": 15,
+      "right": 15
+    },
+    "signature": true,
+    "font_size": 10
+  },
+  "publish": true
+}

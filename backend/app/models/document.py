@@ -1,0 +1,75 @@
+from datetime import datetime
+from typing import Optional
+
+from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.base import TimestampMixin, UUIDPkMixin, utcnow
+from app.core.database import Base
+from app.models._types import jsonb
+
+
+class DocumentCategory(UUIDPkMixin, TimestampMixin, Base):
+    __tablename__ = "document_categories"
+    __table_args__ = (Index("ix_category_project_parent", "project_id", "parent_id"),)
+
+    project_id: Mapped[str] = mapped_column(String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    parent_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("document_categories.id", ondelete="CASCADE"), nullable=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    code: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+
+
+class Document(UUIDPkMixin, TimestampMixin, Base):
+    __tablename__ = "documents"
+    __table_args__ = (
+        Index("ix_document_project_category", "project_id", "category_id"),
+        Index("ix_document_project_status", "project_id", "status"),
+    )
+
+    project_id: Mapped[str] = mapped_column(String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
+    category_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("document_categories.id", ondelete="SET NULL"), nullable=True)
+    template_id: Mapped[str] = mapped_column(String(36), ForeignKey("templates.id", ondelete="RESTRICT"), nullable=False, index=True)
+    template_version_id: Mapped[str] = mapped_column(String(36), ForeignKey("template_versions.id", ondelete="RESTRICT"), nullable=False)
+    structure_node_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("project_structure_nodes.id", ondelete="SET NULL"), nullable=True)
+    title: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    code: Mapped[str] = mapped_column(String(100), nullable=False, default="", index=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft", index=True)  # draft | editing | completed | archived
+    version: Mapped[int] = mapped_column(Integer, nullable=False, default=1)  # 乐观锁版本号
+    created_by: Mapped[str] = mapped_column(String(36), nullable=False)
+    updated_by: Mapped[str] = mapped_column(String(36), nullable=False)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    # 预留审核/签认/流程扩展字段，MVP 不使用
+    workflow_state: Mapped[str] = mapped_column(String(50), nullable=False, default="none")
+
+
+class DocumentData(UUIDPkMixin, TimestampMixin, Base):
+    __tablename__ = "document_data"
+
+    document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, unique=True, index=True)
+    data: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)  # 结构化字段值
+    cells: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)  # 结构化单元格数据
+    computed: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)  # 自动填充结果
+
+
+class DocumentVersion(UUIDPkMixin, TimestampMixin, Base):
+    __tablename__ = "document_versions"
+    __table_args__ = (UniqueConstraint("document_id", "version", name="uq_document_version"),)
+
+    document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    data: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    cells: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    computed: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    template_version_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    change_summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by: Mapped[str] = mapped_column(String(36), nullable=False)
+
+
+class DocumentRelation(UUIDPkMixin, TimestampMixin, Base):
+    __tablename__ = "document_relations"
+
+    from_document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
+    to_document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
+    relation_type: Mapped[str] = mapped_column(String(30), nullable=False, default="copy")

@@ -1,0 +1,225 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://zhuxu.local/schemas/template.schema.json",
+  "title": "筑序模板文件结构（Draft 2020-12）",
+  "description": "用于离线校验 templates/starter/*.json。合并单元格越界、示例值前缀、示例数据合规等跨字段约束由 scripts/validate_templates.py 补充校验。",
+  "type": "object",
+  "additionalProperties": false,
+  "required": [
+    "template_code",
+    "template_name",
+    "category",
+    "professional_type",
+    "applicable_region",
+    "standard_reference",
+    "source_note",
+    "description",
+    "field_schema",
+    "table_layout",
+    "validation_rules",
+    "print_config",
+    "publish"
+  ],
+  "properties": {
+    "template_code": {
+      "type": "string",
+      "pattern": "^[A-Z][A-Z0-9_-]{2,63}$",
+      "description": "模板编码，唯一标识；大写字母、数字、下划线与连字符"
+    },
+    "template_name": { "type": "string", "minLength": 2, "maxLength": 255 },
+    "category": { "type": "string", "minLength": 1, "maxLength": 100 },
+    "professional_type": { "type": "string", "maxLength": 100 },
+    "applicable_region": { "type": "string", "maxLength": 100 },
+    "standard_reference": { "type": "string", "maxLength": 255 },
+    "source_note": {
+      "type": "string",
+      "minLength": 30,
+      "maxLength": 2000,
+      "pattern": "原创",
+      "description": "必须说明原创示例、适用地区、适用专业、版本与示例数据标注"
+    },
+    "description": { "type": "string", "maxLength": 2000 },
+    "field_schema": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["fields"],
+      "properties": {
+        "fields": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/field" }
+        }
+      }
+    },
+    "table_layout": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rows", "cols", "merges"],
+      "properties": {
+        "rows": { "type": "integer", "minimum": 1, "maximum": 500 },
+        "cols": { "type": "integer", "minimum": 1, "maximum": 100 },
+        "colWidths": {
+          "type": "array",
+          "items": { "type": "number", "exclusiveMinimum": 0 }
+        },
+        "rowHeights": {
+          "type": "array",
+          "items": { "type": "number", "exclusiveMinimum": 0 }
+        },
+        "headerRows": { "type": "integer", "minimum": 0, "maximum": 20 },
+        "merges": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/merge" },
+          "description": "下标从 0 开始；r1<=r2<rows，c1<=c2<cols"
+        },
+        "styles": {
+          "type": "object",
+          "additionalProperties": { "type": "object" }
+        },
+        "freeze_header": { "type": "boolean" }
+      }
+    },
+    "validation_rules": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["rules"],
+      "properties": {
+        "rules": {
+          "type": "array",
+          "items": { "$ref": "#/$defs/rule" }
+        }
+      }
+    },
+    "print_config": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["page_size", "orientation", "margins", "signature", "font_size"],
+      "properties": {
+        "page_size": { "enum": ["A4", "A3", "B5", "Letter"] },
+        "orientation": { "enum": ["portrait", "landscape"] },
+        "margins": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["top", "bottom", "left", "right"],
+          "properties": {
+            "top": { "type": "number", "minimum": 0, "maximum": 60 },
+            "bottom": { "type": "number", "minimum": 0, "maximum": 60 },
+            "left": { "type": "number", "minimum": 0, "maximum": 60 },
+            "right": { "type": "number", "minimum": 0, "maximum": 60 }
+          }
+        },
+        "signature": { "type": "boolean" },
+        "font_size": { "type": "number", "minimum": 6, "maximum": 30 }
+      }
+    },
+    "publish": { "type": "boolean" }
+  },
+  "$defs": {
+    "autoFillSource": {
+      "enum": [
+        "project.name",
+        "project.code",
+        "project.build_unit",
+        "project.construction_unit",
+        "project.supervision_unit",
+        "project.design_unit",
+        "project.survey_unit",
+        "project.address",
+        "project.project_manager",
+        "project.start_date",
+        "project.planned_end_date",
+        "structure.unit_name",
+        "structure.part"
+      ]
+    },
+    "column": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "label"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+        "label": { "type": "string", "minLength": 1 },
+        "type": { "type": "string", "maxLength": 30 }
+      }
+    },
+    "field": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["name", "label", "type"],
+      "properties": {
+        "name": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+        "label": { "type": "string", "minLength": 1, "maxLength": 100 },
+        "type": {
+          "enum": [
+            "text", "textarea", "number", "date", "select", "multiselect",
+            "checkbox", "dynamic_table", "autofill", "readonly"
+          ]
+        },
+        "required": { "type": "boolean" },
+        "autoFill": { "$ref": "#/$defs/autoFillSource" },
+        "options": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "oneOf": [
+              { "type": "string" },
+              {
+                "type": "object",
+                "additionalProperties": false,
+                "required": ["value"],
+                "properties": {
+                  "value": { "type": "string" },
+                  "label": { "type": "string" }
+                }
+              }
+            ]
+          }
+        },
+        "default": {},
+        "min": { "type": "number" },
+        "max": { "type": "number" },
+        "pattern": { "type": "string" },
+        "columns": {
+          "type": "array",
+          "minItems": 1,
+          "items": { "$ref": "#/$defs/column" }
+        }
+      },
+      "allOf": [
+        {
+          "if": { "properties": { "type": { "enum": ["select", "multiselect"] } }, "required": ["type"] },
+          "then": { "required": ["options"] }
+        },
+        {
+          "if": { "properties": { "type": { "const": "dynamic_table" } }, "required": ["type"] },
+          "then": { "required": ["columns"] }
+        }
+      ]
+    },
+    "merge": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["r1", "c1", "r2", "c2"],
+      "properties": {
+        "r1": { "type": "integer", "minimum": 0 },
+        "c1": { "type": "integer", "minimum": 0 },
+        "r2": { "type": "integer", "minimum": 0 },
+        "c2": { "type": "integer", "minimum": 0 }
+      }
+    },
+    "rule": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": ["field", "expression", "message"],
+      "description": "后端仅执行受控的简单比较表达式（a >= b、a <= b、a > b、a < b、a == b），不执行任意代码",
+      "properties": {
+        "field": { "type": "string", "pattern": "^[A-Za-z_][A-Za-z0-9_]*$" },
+        "expression": {
+          "type": "string",
+          "pattern": "^[A-Za-z_][A-Za-z0-9_]*[ \\t]*(>=|<=|>|<|==)[ \\t]*[A-Za-z_][A-Za-z0-9_]*$"
+        },
+        "message": { "type": "string", "minLength": 1 }
+      }
+    }
+  }
+}

@@ -1,0 +1,318 @@
+/** 统一类型定义：与后端 /api/v1 契约保持一致 */
+
+export interface Page<T> {
+  items: T[];
+  total: number;
+  page: number;
+  page_size: number;
+  pages: number;
+}
+
+export interface User {
+  id: string;
+  email: string;
+  username: string;
+  full_name: string;
+  role: string;
+  is_active: boolean;
+  last_login_at?: string | null;
+  created_at?: string;
+}
+
+export interface LoginResult {
+  access_token: string;
+  refresh_token: string;
+  token_type: string;
+  expires_in: number;
+}
+
+export interface Project {
+  id: string;
+  name: string;
+  code: string;
+  build_unit: string;
+  construction_unit: string;
+  supervision_unit: string;
+  design_unit?: string;
+  survey_unit?: string;
+  status: string;
+  address: string;
+  project_type: string;
+  structure_type?: string;
+  building_area: number | null;
+  floors: number | null;
+  start_date: string | null;
+  planned_end_date: string | null;
+  project_manager: string;
+  basic_info: Record<string, unknown>;
+  owner_id: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface ProjectCreateInput {
+  name: string;
+  code: string;
+  build_unit?: string;
+  construction_unit?: string;
+  supervision_unit?: string;
+  design_unit?: string;
+  survey_unit?: string;
+  address?: string;
+  project_type?: string;
+  structure_type?: string;
+  building_area?: number | null;
+  floors?: number | null;
+  start_date?: string | null;
+  planned_end_date?: string | null;
+  project_manager?: string;
+  remarks?: string;
+  basic_info?: Record<string, unknown>;
+}
+
+export type ProjectUpdateInput = Partial<ProjectCreateInput> & { change_reason?: string };
+
+export interface Member {
+  id: string;
+  project_id: string;
+  user_id: string;
+  role: 'owner' | 'editor' | 'viewer';
+  username: string;
+  full_name: string;
+  email: string;
+}
+
+export interface StructureNode {
+  id: string;
+  project_id: string;
+  parent_id: string | null;
+  name: string;
+  code: string;
+  node_type: string;
+  sort_order: number;
+  remark: string;
+  children: StructureNode[];
+  document_count: number;
+}
+
+export interface StructureNodeInput {
+  name: string;
+  parent_id?: string | null;
+  code?: string;
+  node_type?: string;
+  sort_order?: number;
+  remark?: string;
+}
+
+export interface Category {
+  id: string;
+  project_id: string;
+  parent_id: string | null;
+  name: string;
+  code: string;
+  sort_order: number;
+  document_count: number;
+  children: Category[];
+}
+
+export interface CategoryInput {
+  name: string;
+  parent_id?: string | null;
+  code?: string;
+  sort_order?: number;
+}
+
+export interface TemplateMeta {
+  id: string;
+  template_code: string;
+  template_name: string;
+  category: string;
+  professional_type: string;
+  applicable_region: string;
+  standard_reference: string;
+  current_version: number;
+  status: string;
+  source_note: string;
+  description: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface TemplateVersion {
+  id: string;
+  template_id: string;
+  version: number;
+  field_schema: FieldSchema;
+  table_layout: TableLayout;
+  validation_rules: Record<string, unknown>;
+  print_config: PrintConfig;
+  status: string;
+  change_summary: string;
+  created_at: string;
+}
+
+export interface FieldDef {
+  name: string;
+  label: string;
+  type: 'text' | 'textarea' | 'number' | 'date' | 'select' | 'multiselect' | 'checkbox' | 'dynamic_table' | 'autofill' | 'readonly';
+  required?: boolean;
+  autoFill?: boolean;
+  options?: Array<string | { label: string; value: string }>;
+  default?: unknown;
+  min?: number;
+  max?: number;
+  pattern?: string;
+  columns?: Array<{ name: string; label: string; type?: string }>;
+  tip?: string;
+}
+
+export interface FieldSchema {
+  fields: FieldDef[];
+  groups?: Array<{ title: string; fields: string[] }>;
+}
+
+export interface MergeRange {
+  r1: number;
+  c1: number;
+  r2: number;
+  c2: number;
+}
+
+export interface TableLayout {
+  rows: number;
+  cols: number;
+  colWidths?: number[];
+  rowHeights?: number[];
+  headerRows?: number;
+  merges: MergeRange[];
+  styles?: Record<string, CellStyle>;
+}
+
+export interface CellStyle {
+  bold?: boolean;
+  italic?: boolean;
+  underline?: boolean;
+  align?: 'left' | 'center' | 'right';
+  valign?: 'top' | 'middle' | 'bottom';
+  fontSize?: number;
+  color?: string;
+  background?: string;
+  border?: boolean;
+}
+
+export type CellValue = string | { value: string; style?: CellStyle };
+
+export interface PrintConfig {
+  page_size: string;
+  orientation: 'portrait' | 'landscape';
+  margins: { top: number; bottom: number; left: number; right: number };
+  signature?: string;
+  font_size?: number;
+}
+
+export interface DocumentMeta {
+  id: string;
+  project_id: string;
+  category_id: string | null;
+  template_id: string;
+  template_version_id: string;
+  structure_node_id: string | null;
+  title: string;
+  code: string;
+  status: 'draft' | 'editing' | 'completed' | 'archived';
+  version: number;
+  created_by: string;
+  updated_by: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface DocumentDetail {
+  document: DocumentMeta;
+  data: Record<string, unknown>;
+  cells: Record<string, CellValue>;
+  computed: Record<string, unknown>;
+  template: {
+    id: string;
+    template_code: string;
+    template_name: string;
+    version: number;
+    field_schema: FieldSchema;
+    table_layout: TableLayout;
+    validation_rules: Record<string, unknown>;
+    print_config: PrintConfig;
+  };
+  project_info: Record<string, unknown>;
+}
+
+export interface ValidationIssue {
+  field: string;
+  message: string;
+  severity: 'error' | 'warning';
+}
+
+export interface DocumentVersion {
+  id: string;
+  document_id: string;
+  version: number;
+  data: Record<string, unknown>;
+  cells: Record<string, CellValue>;
+  computed: Record<string, unknown>;
+  template_version_id: string;
+  reason: string;
+  change_summary: string;
+  created_by: string;
+  created_at: string;
+}
+
+export interface Attachment {
+  id: string;
+  document_id: string;
+  original_name: string;
+  content_type: string;
+  size: number;
+  checksum: string;
+  uploaded_by: string;
+  created_at: string;
+}
+
+export interface ExportJob {
+  id: string;
+  project_id: string;
+  document_id: string | null;
+  export_type: string;
+  status: string;
+  file_name: string;
+  error: string;
+  created_at: string;
+  finished_at?: string | null;
+}
+
+export interface AuditLog {
+  id: string;
+  actor_name: string;
+  action: string;
+  target_type: string;
+  target_id: string;
+  project_id: string | null;
+  request_id: string;
+  result: string;
+  summary: Record<string, unknown>;
+  created_at: string;
+}
+
+export interface ImportSheet {
+  name: string;
+  rows: number;
+  cols: number;
+  cells: Record<string, CellValue>;
+  preview: string[][];
+  merged_cells: MergeRange[];
+}
+
+export interface ImportPreview {
+  sheets: ImportSheet[];
+  row_count: number;
+  col_count: number;
+  warnings: string[];
+}

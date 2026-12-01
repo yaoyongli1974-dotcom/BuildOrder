@@ -1,0 +1,136 @@
+{
+  "template_code": "TPL-EQU-013",
+  "template_name": "机械设备进场记录（示例）",
+  "category": "材料设备",
+  "professional_type": "通用",
+  "applicable_region": "示例（不限地区，请按项目所在地规定调整）",
+  "standard_reference": "示例表格，不引用具体规范条文；使用前请按项目适用标准核对",
+  "source_note": "原创示例模板（非商业模板库摘录、非任何法定资料表格）；适用地区：示例（不限地区，请按项目所在地规定调整）；适用专业：通用；版本：v1.0（2026-12）；示例数据标注：字段默认值与选项均以「示例」开头，仅用于演示填写，不构成真实工程记录、检验结果或验收结论，使用前请按项目实际与当地规定核对。",
+  "description": "施工机械设备进出场登记示例表格，设备状态由使用人按实际填写。 所有示例文本仅演示填写方式。",
+  "field_schema": {
+    "fields": [
+      {
+        "name": "project_name",
+        "label": "工程名称",
+        "type": "autofill",
+        "required": true,
+        "autoFill": "project.name"
+      },
+      {
+        "name": "equip_name",
+        "label": "设备名称",
+        "type": "text",
+        "required": true
+      },
+      {
+        "name": "equip_model",
+        "label": "规格型号",
+        "type": "text",
+        "required": false
+      },
+      {
+        "name": "equip_no",
+        "label": "设备编号",
+        "type": "text",
+        "required": false,
+        "default": "示例：编号待填写"
+      },
+      {
+        "name": "quantity",
+        "label": "数量",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "entry_date",
+        "label": "进场日期",
+        "type": "date",
+        "required": false
+      },
+      {
+        "name": "owner",
+        "label": "产权/租赁单位",
+        "type": "text",
+        "required": false,
+        "default": "示例：单位名称待填写"
+      },
+      {
+        "name": "operator",
+        "label": "操作人员",
+        "type": "text",
+        "required": false,
+        "default": "示例：操作人员姓名"
+      },
+      {
+        "name": "check_note",
+        "label": "进场核对情况",
+        "type": "textarea",
+        "required": false,
+        "default": "示例：设备资料与状态核对情况待填写"
+      },
+      {
+        "name": "exit_date",
+        "label": "退场日期",
+        "type": "date",
+        "required": false
+      }
+    ]
+  },
+  "table_layout": {
+    "rows": 10,
+    "cols": 6,
+    "headerRows": 1,
+    "colWidths": [
+      16.7,
+      16.7,
+      16.7,
+      16.7,
+      16.7,
+      16.7
+    ],
+    "rowHeights": [
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0
+    ],
+    "merges": [
+      {
+        "r1": 0,
+        "c1": 0,
+        "r2": 0,
+        "c2": 5
+      }
+    ],
+    "styles": {
+      "A1": {
+        "bold": true,
+        "align": "center",
+        "font_size": 12
+      }
+    },
+    "freeze_header": true
+  },
+  "validation_rules": {
+    "rules": []
+  },
+  "print_config": {
+    "page_size": "A4",
+    "orientation": "portrait",
+    "margins": {
+      "top": 18,
+      "bottom": 18,
+      "left": 15,
+      "right": 15
+    },
+    "signature": true,
+    "font_size": 10
+  },
+  "publish": true
+}

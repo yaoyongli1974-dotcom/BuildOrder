@@ -1,0 +1,166 @@
+{
+  "template_code": "TPL-SUR-007",
+  "template_name": "施工测量记录（示例）",
+  "category": "测量记录",
+  "professional_type": "建筑工程",
+  "applicable_region": "示例（不限地区，请按项目所在地规定调整）",
+  "standard_reference": "示例表格，不引用具体规范条文；使用前请按项目适用标准核对",
+  "source_note": "原创示例模板（非商业模板库摘录、非任何法定资料表格）；适用地区：示例（不限地区，请按项目所在地规定调整）；适用专业：建筑工程；版本：v1.0（2026-12）；示例数据标注：字段默认值与选项均以「示例」开头，仅用于演示填写，不构成真实工程记录、检验结果或验收结论，使用前请按项目实际与当地规定核对。",
+  "description": "施工测量数据记录示例表格，含受控的偏差比较规则示例，可在模板版本中调整。 所有示例文本仅演示填写方式。",
+  "field_schema": {
+    "fields": [
+      {
+        "name": "project_name",
+        "label": "工程名称",
+        "type": "autofill",
+        "required": true,
+        "autoFill": "project.name"
+      },
+      {
+        "name": "unit_name",
+        "label": "单位工程",
+        "type": "autofill",
+        "required": false,
+        "autoFill": "structure.unit_name"
+      },
+      {
+        "name": "part",
+        "label": "测量部位",
+        "type": "autofill",
+        "required": false,
+        "autoFill": "structure.part"
+      },
+      {
+        "name": "measure_date",
+        "label": "测量日期",
+        "type": "date",
+        "required": true
+      },
+      {
+        "name": "instrument",
+        "label": "仪器名称",
+        "type": "text",
+        "required": false,
+        "default": "示例：全站仪"
+      },
+      {
+        "name": "instrument_no",
+        "label": "仪器编号",
+        "type": "text",
+        "required": false,
+        "default": "示例：仪器编号待填写"
+      },
+      {
+        "name": "point_no",
+        "label": "测点编号",
+        "type": "text",
+        "required": false,
+        "default": "示例：测点编号待填写"
+      },
+      {
+        "name": "design_value",
+        "label": "设计值",
+        "type": "number",
+        "required": false,
+        "min": 0
+      },
+      {
+        "name": "measured_value",
+        "label": "实测值",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "deviation",
+        "label": "偏差值",
+        "type": "number",
+        "required": false
+      },
+      {
+        "name": "allowed_deviation",
+        "label": "允许偏差（示例值）",
+        "type": "number",
+        "required": false,
+        "default": 10,
+        "min": 0
+      },
+      {
+        "name": "measurer",
+        "label": "测量人",
+        "type": "text",
+        "required": false,
+        "default": "示例：测量人姓名"
+      },
+      {
+        "name": "recorder",
+        "label": "记录人",
+        "type": "text",
+        "required": false,
+        "default": "示例：记录人姓名"
+      }
+    ]
+  },
+  "table_layout": {
+    "rows": 10,
+    "cols": 6,
+    "headerRows": 1,
+    "colWidths": [
+      16.7,
+      16.7,
+      16.7,
+      16.7,
+      16.7,
+      16.7
+    ],
+    "rowHeights": [
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0
+    ],
+    "merges": [
+      {
+        "r1": 0,
+        "c1": 0,
+        "r2": 0,
+        "c2": 5
+      }
+    ],
+    "styles": {
+      "A1": {
+        "bold": true,
+        "align": "center",
+        "font_size": 12
+      }
+    },
+    "freeze_header": true
+  },
+  "validation_rules": {
+    "rules": [
+      {
+        "field": "deviation",
+        "expression": "deviation <= allowed_deviation",
+        "message": "示例规则：偏差值不得大于允许偏差，请按实际标准调整"
+      }
+    ]
+  },
+  "print_config": {
+    "page_size": "A4",
+    "orientation": "portrait",
+    "margins": {
+      "top": 18,
+      "bottom": 18,
+      "left": 15,
+      "right": 15
+    },
+    "signature": true,
+    "font_size": 10
+  },
+  "publish": true
+}

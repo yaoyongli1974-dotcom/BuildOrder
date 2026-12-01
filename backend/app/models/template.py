@@ -1,0 +1,41 @@
+from datetime import datetime
+from typing import Optional
+
+from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy.orm import Mapped, mapped_column
+
+from app.core.base import TimestampMixin, UUIDPkMixin, utcnow
+from app.core.database import Base
+from app.models._types import jsonb
+
+
+class Template(UUIDPkMixin, TimestampMixin, Base):
+    __tablename__ = "templates"
+
+    template_code: Mapped[str] = mapped_column(String(100), nullable=False, unique=True, index=True)
+    template_name: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
+    category: Mapped[str] = mapped_column(String(100), nullable=False, default="", index=True)
+    professional_type: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    applicable_region: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    standard_reference: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    current_version: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft", index=True)  # draft | active | archived
+    source_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    description: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+
+
+class TemplateVersion(UUIDPkMixin, TimestampMixin, Base):
+    __tablename__ = "template_versions"
+    __table_args__ = (UniqueConstraint("template_id", "version", name="uq_template_version"),)
+
+    template_id: Mapped[str] = mapped_column(String(36), ForeignKey("templates.id", ondelete="CASCADE"), nullable=False, index=True)
+    version: Mapped[int] = mapped_column(Integer, nullable=False)
+    field_schema: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    table_layout: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    validation_rules: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    print_config: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft", index=True)
+    change_summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    created_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    published_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)

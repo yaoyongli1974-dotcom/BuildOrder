@@ -1,0 +1,142 @@
+{
+  "template_code": "TPL-HID-006",
+  "template_name": "隐蔽工程验收记录（示例）",
+  "category": "质量控制",
+  "professional_type": "建筑工程",
+  "applicable_region": "示例（不限地区，请按项目所在地规定调整）",
+  "standard_reference": "示例表格，不引用具体规范条文；使用前请按项目适用标准核对",
+  "source_note": "原创示例模板（非商业模板库摘录、非任何法定资料表格）；适用地区：示例（不限地区，请按项目所在地规定调整）；适用专业：建筑工程；版本：v1.0（2026-12）；示例数据标注：字段默认值与选项均以「示例」开头，仅用于演示填写，不构成真实工程记录、检验结果或验收结论，使用前请按项目实际与当地规定核对。",
+  "description": "隐蔽工程记录示例表格，仅提供字段与版式框架，验收意见、结论均由使用人按实际填写。 所有示例文本仅演示填写方式。",
+  "field_schema": {
+    "fields": [
+      {
+        "name": "project_name",
+        "label": "工程名称",
+        "type": "autofill",
+        "required": true,
+        "autoFill": "project.name"
+      },
+      {
+        "name": "unit_name",
+        "label": "单位工程",
+        "type": "autofill",
+        "required": false,
+        "autoFill": "structure.unit_name"
+      },
+      {
+        "name": "part",
+        "label": "隐蔽部位",
+        "type": "autofill",
+        "required": false,
+        "autoFill": "structure.part"
+      },
+      {
+        "name": "record_date",
+        "label": "记录日期",
+        "type": "date",
+        "required": true
+      },
+      {
+        "name": "hidden_content",
+        "label": "隐蔽内容",
+        "type": "textarea",
+        "required": false,
+        "default": "示例：隐蔽范围与做法待填写"
+      },
+      {
+        "name": "drawing_no",
+        "label": "对应图纸编号",
+        "type": "text",
+        "required": false,
+        "default": "示例：图号待填写"
+      },
+      {
+        "name": "self_check_note",
+        "label": "自检情况",
+        "type": "textarea",
+        "required": false,
+        "default": "示例：自检记录编号与情况待填写"
+      },
+      {
+        "name": "photo_no",
+        "label": "影像资料编号",
+        "type": "text",
+        "required": false,
+        "default": "示例：影像编号待填写"
+      },
+      {
+        "name": "participants",
+        "label": "参加人员",
+        "type": "text",
+        "required": false,
+        "default": "示例：参加人员姓名待填写"
+      },
+      {
+        "name": "remark",
+        "label": "备注",
+        "type": "textarea",
+        "required": false,
+        "default": "示例：其他需要说明的事项待填写"
+      }
+    ]
+  },
+  "table_layout": {
+    "rows": 12,
+    "cols": 6,
+    "headerRows": 1,
+    "colWidths": [
+      16.7,
+      16.7,
+      16.7,
+      16.7,
+      16.7,
+      16.7
+    ],
+    "rowHeights": [
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0,
+      12.0
+    ],
+    "merges": [
+      {
+        "r1": 0,
+        "c1": 0,
+        "r2": 0,
+        "c2": 5
+      }
+    ],
+    "styles": {
+      "A1": {
+        "bold": true,
+        "align": "center",
+        "font_size": 12
+      }
+    },
+    "freeze_header": true
+  },
+  "validation_rules": {
+    "rules": []
+  },
+  "print_config": {
+    "page_size": "A4",
+    "orientation": "portrait",
+    "margins": {
+      "top": 18,
+      "bottom": 18,
+      "left": 15,
+      "right": 15
+    },
+    "signature": true,
+    "font_size": 10
+  },
+  "publish": true
+}
