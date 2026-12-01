@@ -118,7 +118,7 @@ docker compose -f deployment/docker-compose.yml --env-file .env up -d --build
 - [x] v1.1 表格引擎：行列增删/移动、合并拆分、行高列宽、单元格类型、撤销重做
 - [x] PDF/XLSX 多页、重复表头、页码/总页数、合并、长文本换行、字段与动态行
 - [x] 前端 lint（0 error）/ typecheck / 14 文件 75 用例 / production build 全部通过
-- [x] 前端路由级懒加载：首屏 JS gzip 约 232 KB（v1.1 单包约 469 KB，下降约 50%）
+- [x] 前端路由级懒加载：首屏 JS gzip 约 233 KB（v1.1 单包约 469 KB，下降约 50%）
 - [x] 真实服务联调：公式结果与 PDF/XLSX 一致；模板升级后历史版本仍绑定原模板并保留原数据
 - [x] 真实浏览器联调：注册/登录/建项目/结构/目录/建资料/编辑保存/刷新恢复/预览
 - [x] 备份文件非空且含 SHA-256 清单；恢复前自动生成保护性备份，实测可恢复
