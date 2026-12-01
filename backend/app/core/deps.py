@@ -32,6 +32,10 @@ def get_current_user(
     if not user or not user.is_active:
         err(401, "USER_INACTIVE", "用户不存在或已停用")
     request.state.user = user
+    # 中间件不得在事务回滚后惰性加载 ORM 属性：回滚会 expire 对象，
+    # 二次访问会抛 DetachedInstanceError 并导致连接被重置而非返回 500。
+    request.state.user_id = user.id
+    request.state.username = user.username
     return user
 
 

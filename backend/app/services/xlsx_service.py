@@ -79,6 +79,14 @@ def parse_workbook(content: bytes, filename: str) -> dict:
         cols = min(ws.max_column or 0, settings.MAX_IMPORT_COLS)
         max_rows = max(max_rows, rows)
         max_cols = max(max_cols, cols)
+        if (ws.max_row or 0) > settings.MAX_IMPORT_ROWS:
+            warnings.append(
+                f"工作表「{ws.title}」共 {ws.max_row} 行，超过 {settings.MAX_IMPORT_ROWS} 行上限，仅导入前 {settings.MAX_IMPORT_ROWS} 行"
+            )
+        if (ws.max_column or 0) > settings.MAX_IMPORT_COLS:
+            warnings.append(
+                f"工作表「{ws.title}」共 {ws.max_column} 列，超过 {settings.MAX_IMPORT_COLS} 列上限，仅导入前 {settings.MAX_IMPORT_COLS} 列"
+            )
         if formulas:
             warnings.append(f"工作表「{ws.title}」包含 {formulas} 个公式单元格，已跳过（不执行公式）")
         preview = [[cells.get(f"{get_column_letter(c+1)}{r+1}", "") for c in range(min(cols, 12))]

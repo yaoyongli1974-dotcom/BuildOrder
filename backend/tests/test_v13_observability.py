@@ -68,3 +68,80 @@ def test_health_deps_reports_503_for_stale_jobs():
         with SessionLocal() as session:
             session.delete(session.get(MigrationJob, job_id))
             session.commit()
+
+
+def test_middleware_logging_survives_expired_user_instance():
+    """事务回滚会 expire request.state.user；访问日志不得因此抛错或重置连接。"""
+    import asyncio
+    from types import SimpleNamespace
+    from starlette.responses import Response
+    from app.core.middleware import ObservabilityMiddleware
+
+    class ExpiredUser:
+        def __getattr__(self, name):
+            raise RuntimeError("DetachedInstanceError")
+
+    request = SimpleNamespace(
+        state=SimpleNamespace(user=ExpiredUser(), user_id="u-123", username="tester"),
+        method="GET", headers={}, scope={}, url=SimpleNamespace(path="/x"),
+    )
+
+    async def call_next(_request):
+        return Response(status_code=200)
+
+    response = asyncio.run(ObservabilityMiddleware(app=None).dispatch(request, call_next))
+    assert response.status_code == 200
+
+
+def test_audit_falls_back_when_user_instance_expired():
+    from types import SimpleNamespace
+    from app.core.database import SessionLocal
+    from app.core.audit import record_audit
+
+    class ExpiredUser:
+        def __getattr__(self, name):
+            raise RuntimeError("DetachedInstanceError")
+
+    request = SimpleNamespace(
+        state=SimpleNamespace(user=ExpiredUser(), user_id="u-fallback", username="fallback"),
+        client=SimpleNamespace(host="127.0.0.1"),
+    )
+    with SessionLocal() as db:
+        entry = record_audit(db, request, "test.rollback_safety", "user", "x")
+        db.commit()
+        assert entry.actor_id == "u-fallback"
+        assert entry.actor_name == "fallback"
+
+
+def test_unhandled_error_payload_carries_request_id_without_details():
+    from fastapi import APIRouter
+
+    router = APIRouter()
+
+    @router.get("/v13-boom")
+    def _boom():
+        raise RuntimeError("secret-detail-should-not-leak")
+
+    app.include_router(router)
+    try:
+        with TestClient(app, raise_server_exceptions=False) as client:
+            r = client.get("/v13-boom", headers={"X-Request-ID": "rid-test-123"})
+        assert r.status_code == 500
+        body = r.json()["error"]
+        assert body["code"] == "INTERNAL_ERROR"
+        assert body["request_id"] == "rid-test-123"
+        assert r.headers.get("X-Request-ID") == "rid-test-123"
+        assert "secret-detail-should-not-leak" not in r.text
+    finally:
+        app.router.routes = [x for x in app.router.routes
+                             if getattr(x, "path", None) != "/v13-boom"]
+
+
+def test_trusted_proxy_ip_uses_rightmost_hop():
+    from app.core.middleware import trusted_proxy_client_ip
+
+    assert trusted_proxy_client_ip("1.2.3.4") == "1.2.3.4"
+    # 客户端伪造的左侧值必须被忽略，取最近代理追加的真实地址。
+    assert trusted_proxy_client_ip("6.6.6.6, 10.0.0.5") == "10.0.0.5"
+    assert trusted_proxy_client_ip(" 6.6.6.6 , 10.0.0.5 , ") == "10.0.0.5"
+    assert trusted_proxy_client_ip("") == ""

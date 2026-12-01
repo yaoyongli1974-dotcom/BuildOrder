@@ -134,12 +134,20 @@ class S3Storage:
         self.bucket = settings.S3_BUCKET
         if not self.bucket:
             raise RuntimeError("STORAGE_BACKEND=s3 必须配置 S3_BUCKET")
+        from botocore.config import Config  # type: ignore
+
         self.client = boto3.client(
             "s3",
             endpoint_url=settings.S3_ENDPOINT or None,
             aws_access_key_id=settings.S3_ACCESS_KEY or None,
             aws_secret_access_key=settings.S3_SECRET_KEY or None,
             region_name=settings.S3_REGION or None,
+            # 有界超时 + 标准重试：存储短暂抖动时快速失败并交由调用方降级，
+            # 不能让上传请求无限等待，也不能把网络异常暴露成未处理的 500。
+            config=Config(
+                connect_timeout=5, read_timeout=30,
+                retries={"max_attempts": 3, "mode": "standard"},
+            ),
         )
 
     def save(self, content: bytes, filename: str, subdir: str = "misc") -> tuple[str, str]:
@@ -151,10 +159,15 @@ class S3Storage:
         if settings.S3_SERVER_SIDE_ENCRYPTION:
             extra["ServerSideEncryption"] = settings.S3_SERVER_SIDE_ENCRYPTION
         # boto3/botocore 自带标准重试与超时；显式元数据便于对象审计。
-        self.client.put_object(
-            Bucket=self.bucket, Key=rel, Body=content,
-            Metadata={"sha256": hashlib.sha256(content).hexdigest()},
-            **extra)
+        try:
+            self.client.put_object(
+                Bucket=self.bucket, Key=rel, Body=content,
+                Metadata={"sha256": hashlib.sha256(content).hexdigest()},
+                **extra)
+        except Exception as exc:
+            # 网络中断、超时、503、权限错误统一映射为 StorageUnavailable(503 语义)，
+            # 由 API 层返回可降级的 503，而不是泄漏为未处理异常。
+            _raise_s3_error(exc, rel)
         return rel, hashlib.sha256(content).hexdigest()
 
     def read(self, relative: str) -> bytes:
@@ -193,7 +206,11 @@ class S3Storage:
             kwargs = {"Bucket": self.bucket}
             if token:
                 kwargs["ContinuationToken"] = token
-            resp = self.client.list_objects_v2(**kwargs)
+            try:
+                resp = self.client.list_objects_v2(**kwargs)
+            except Exception as exc:
+                # 巡检必须把存储不可用与“无孤儿”区分开；网络/503 不得中断成 500。
+                _raise_s3_error(exc, "list_objects_v2")
             for item in resp.get("Contents", []) or []:
                 yield item["Key"]
             if not resp.get("IsTruncated"):

@@ -28,11 +28,20 @@ def _metric_path(request: Request) -> str:
     return _NUM_RE.sub("/:n", path)
 
 
+def trusted_proxy_client_ip(forwarded: str) -> str:
+    """取代理链最右一跳（由最近的可信代理写入），忽略客户端可伪造的左侧值。"""
+    parts = [p.strip() for p in forwarded.split(",") if p.strip()]
+    return parts[-1] if parts else ""
+
+
 class RequestContextMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         rid = request.headers.get("X-Request-ID") or str(uuid.uuid4())
         # 请求 ID 会写入审计表与日志：限制长度和字符集，避免超长值或注入。
         rid = re.sub(r"[^A-Za-z0-9._-]", "", rid)[:128] or str(uuid.uuid4())
+        # BaseHTTPMiddleware 在子任务中执行下游应用，contextvar 可能不可见；
+        # 同时写入 request.state 供异常处理器回退读取。
+        request.state.request_id = rid
         token = request_id_var.set(rid)
         try:
             response = await call_next(request)
@@ -59,7 +68,7 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if settings.TRUST_PROXY_HEADERS:
             forwarded = request.headers.get("x-forwarded-for") or request.headers.get("x-real-ip")
             if forwarded:
-                ip = forwarded.split(",")[0].strip() or ip
+                ip = trusted_proxy_client_ip(forwarded) or ip
         # 有界 key 集合：避免伪造来源/海量 IP 造成内存无限增长。
         if ip not in self._hits and len(self._hits) >= 10000:
             ip = "__overflow__"
@@ -70,7 +79,8 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         if len(q) >= self._limit:
             return JSONResponse(
                 status_code=429,
-                content=error_payload(429, "RATE_LIMITED", "请求过于频繁，请稍后再试"),
+                content=error_payload(429, "RATE_LIMITED", "请求过于频繁，请稍后再试",
+                                     request_id=getattr(request.state, "request_id", None)),
                 headers={"Retry-After": "60", "X-Request-ID": get_request_id()},
             )
         q.append(now)
@@ -97,8 +107,7 @@ class ObservabilityMiddleware(BaseHTTPMiddleware):
                 metrics.inc("http_server_errors_total", labels)
             elif status >= 400:
                 metrics.inc("http_client_errors_total", labels)
-            user = getattr(getattr(request, "state", None), "user", None)
-            user_id = getattr(user, "id", "")
+            user_id = getattr(request.state, "user_id", "") or ""
             logger.info(
                 "request method=%s path=%s status=%s duration_ms=%.1f user=%s request_id=%s",
                 request.method, path, status, elapsed * 1000, user_id or "-",

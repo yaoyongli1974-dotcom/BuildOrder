@@ -75,3 +75,31 @@ def test_error_classifier_does_not_mask_unknown_errors():
         _raise_s3_error(RuntimeError("boom"), "x")
     with pytest.raises(StorageNotFound):
         _raise_s3_error(ClientError({"Error": {"Code": "NoSuchKey"}}, "GetObject"), "x")
+
+
+def test_s3_save_network_and_503_errors_are_unavailable(s3_backend, monkeypatch):
+    """上传路径上的网络中断与 503 必须映射为 503 语义，绝不能泄漏成 500。"""
+    def disconnected(*args, **kwargs):
+        raise EndpointConnectionError(endpoint_url="http://127.0.0.1:9000")
+
+    monkeypatch.setattr(s3_backend.client, "put_object", disconnected)
+    with pytest.raises(StorageUnavailable):
+        s3_backend.save(b"%PDF-1.4\nnet\n", "net.pdf", "attachments/abcd1234")
+
+    def unavailable(*args, **kwargs):
+        raise ClientError({"Error": {"Code": "ServiceUnavailable", "Message": "503"}},
+                          "PutObject")
+
+    monkeypatch.setattr(s3_backend.client, "put_object", unavailable)
+    with pytest.raises(StorageUnavailable):
+        s3_backend.save(b"%PDF-1.4\n503\n", "busy.pdf", "attachments/abcd1234")
+
+
+def test_s3_list_objects_failure_is_unavailable(s3_backend, monkeypatch):
+    """巡检列对象失败必须走 503 语义，不能中断为 500 或误报“无孤儿”。"""
+    def disconnected(*args, **kwargs):
+        raise EndpointConnectionError(endpoint_url="http://127.0.0.1:9000")
+
+    monkeypatch.setattr(s3_backend.client, "list_objects_v2", disconnected)
+    with pytest.raises(StorageUnavailable):
+        list(s3_backend.iter_files())
