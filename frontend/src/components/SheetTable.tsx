@@ -1,5 +1,5 @@
 import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react';
+import type { KeyboardEvent, ReactNode } from 'react';
 import type {
   CellStyle, CellType, FieldDef, MergeRange, PrintConfig, TableLayout,
 } from '../types/api';
@@ -18,6 +18,8 @@ interface SheetTableProps {
   selectedKeys?: Set<string>;
   invalidKeys?: Set<string>;
   activeKey?: string;
+  formulaValues?: Record<string, string>;
+  formulaErrors?: Record<string, { code: string; message: string }>;
   onSelect?: (key: string, shiftKey: boolean) => void;
   onChange?: (key: string, value: string) => void;
   onNavigate?: (key: string) => void;
@@ -60,6 +62,8 @@ interface SheetRowProps {
   selectedKeys?: Set<string>;
   invalidKeys?: Set<string>;
   activeKey?: string;
+  formulaValues?: Record<string, string>;
+  formulaErrors?: Record<string, { code: string; message: string }>;
   editable: boolean;
   isHeader: boolean;
   cellTypes?: Record<string, CellType>;
@@ -77,6 +81,7 @@ function rowCellsEqual(prev: SheetRowProps, next: SheetRowProps): boolean {
   if (prev.covered !== next.covered || prev.mergeMap !== next.mergeMap) return false;
   if (prev.selectedKeys !== next.selectedKeys || prev.invalidKeys !== next.invalidKeys) return false;
   if (prev.cellTypes !== next.cellTypes || prev.templateStyles !== next.templateStyles) return false;
+  if (prev.formulaValues !== next.formulaValues || prev.formulaErrors !== next.formulaErrors) return false;
   if (prev.onSelect !== next.onSelect || prev.onChange !== next.onChange || prev.onNavigate !== next.onNavigate) return false;
   if (prev.cells === next.cells) return true;
   for (let col = 0; col < prev.cols; col += 1) {
@@ -100,6 +105,8 @@ const SheetRow = memo(function SheetRow({
   selectedKeys,
   invalidKeys,
   activeKey,
+  formulaValues,
+  formulaErrors,
   editable,
   isHeader,
   cellTypes,
@@ -130,6 +137,9 @@ const SheetRow = memo(function SheetRow({
         const key = cellKey(row, col);
         const merge = mergeMap.get(`${row}:${col}`);
         const cell = cells[key] || { value: '', style: {} };
+        const formulaValue = formulaValues?.[key];
+        const formulaError = formulaErrors?.[key];
+        const displayValue = formulaValue ?? cell.value;
         const templateStyle = templateStyles?.[key] || {};
         const cellType = cellTypes?.[key];
         const classes = [
@@ -137,18 +147,29 @@ const SheetRow = memo(function SheetRow({
           activeKey === key ? 'active' : '',
           isHeader ? 'header-cell' : '',
           invalidKeys?.has(key) ? 'invalid' : '',
+          formulaValue !== undefined ? 'formula-cell' : '',
+          formulaError ? 'formula-error' : '',
         ].filter(Boolean).join(' ');
         const tdStyle = styleToCss({ ...templateStyle, ...cell.style });
         if (heightPx) tdStyle.height = heightPx;
         const commonProps = {
           'aria-label': `单元格 ${key}`,
-          value: cell.value,
+          value: displayValue,
           onChange: (event: { target: { value: string } }) => onChange(key, event.target.value),
           onKeyDown: (event: KeyboardEvent<HTMLInputElement | HTMLSelectElement>) => handleKeyDown(event, key),
           style: { textAlign: cell.style.align || 'left' as const },
         };
         let editor: ReactNode = null;
-        if (editable) {
+        if (formulaValue !== undefined || formulaError) {
+          editor = (
+            <span
+              title={formulaError ? `公式错误：${formulaError.message}` : '公式计算结果（在右侧“公式”中修改）'}
+              style={{ whiteSpace: 'pre-wrap', color: formulaError ? '#cf1322' : '#0958d9' }}
+            >
+              {formulaError ? `#${formulaError.code}` : displayValue}
+            </span>
+          );
+        } else if (editable) {
           if (cellType?.type === 'date') {
             editor = <input {...commonProps} type="date" />;
           } else if (cellType?.type === 'number') {
@@ -169,7 +190,7 @@ const SheetRow = memo(function SheetRow({
             editor = <input {...commonProps} type="text" />;
           }
         } else {
-          editor = <span style={{ whiteSpace: 'pre-wrap' }}>{cell.value}</span>;
+          editor = <span style={{ whiteSpace: 'pre-wrap' }}>{displayValue}</span>;
         }
         return (
           <td
@@ -197,6 +218,8 @@ export function SheetTable({
   selectedKeys,
   invalidKeys,
   activeKey,
+  formulaValues,
+  formulaErrors,
   onSelect,
   onChange,
   onNavigate,
@@ -267,6 +290,8 @@ export function SheetTable({
       selectedKeys={selectedKeys}
       invalidKeys={invalidKeys}
       activeKey={activeKey}
+      formulaValues={formulaValues}
+      formulaErrors={formulaErrors}
       editable={editable}
       isHeader={row < headerRows}
       cellTypes={layout.cellTypes}
@@ -318,6 +343,8 @@ export function PrintSheet({
   cells,
   merges,
   printConfig,
+  formulaValues,
+  formulaErrors,
 }: {
   title: string;
   projectInfo: Record<string, unknown>;
@@ -328,6 +355,8 @@ export function PrintSheet({
   cells: Record<string, NormalizedCell>;
   merges: MergeRange[];
   printConfig?: PrintConfig;
+  formulaValues?: Record<string, string>;
+  formulaErrors?: Record<string, { code: string; message: string }>;
 }) {
   const infoEntries: Array<[string, unknown]> = [
     ['工程名称', projectInfo.name],
@@ -362,7 +391,8 @@ export function PrintSheet({
           </span>
         ))}
       </div>
-      <SheetTable layout={layout} cells={cells} merges={merges} className="preview-table" />
+      <SheetTable layout={layout} cells={cells} merges={merges} className="preview-table"
+        formulaValues={formulaValues} formulaErrors={formulaErrors} />
       {fields.filter((f) => f.type === 'dynamic_table' && Array.isArray(data[f.name]) && (data[f.name] as unknown[]).length > 0).map((field) => {
         const rows = (data[field.name] as Array<Record<string, unknown>>) || [];
         const columns = field.columns || [];

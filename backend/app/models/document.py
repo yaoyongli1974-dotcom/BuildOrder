@@ -50,6 +50,8 @@ class DocumentData(UUIDPkMixin, TimestampMixin, Base):
     data: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)  # 结构化字段值
     cells: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)  # 结构化单元格数据
     computed: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)  # 自动填充结果
+    formula_results: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    formula_errors: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
 
 
 class DocumentVersion(UUIDPkMixin, TimestampMixin, Base):
@@ -61,6 +63,8 @@ class DocumentVersion(UUIDPkMixin, TimestampMixin, Base):
     data: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
     cells: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
     computed: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    formula_results: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    formula_errors: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
     template_version_id: Mapped[str] = mapped_column(String(36), nullable=False)
     reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
     change_summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
@@ -73,3 +77,19 @@ class DocumentRelation(UUIDPkMixin, TimestampMixin, Base):
     from_document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
     to_document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
     relation_type: Mapped[str] = mapped_column(String(30), nullable=False, default="copy")
+
+
+class DocumentMigration(UUIDPkMixin, TimestampMixin, Base):
+    __tablename__ = "document_migrations"
+
+    document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
+    source_template_version_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    target_template_version_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    source_data_version: Mapped[int] = mapped_column(Integer, nullable=False)
+    target_data_version: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    operator_id: Mapped[str] = mapped_column(String(36), nullable=False)
+    migration_mapping: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    migration_status: Mapped[str] = mapped_column(String(20), nullable=False, default="preview", index=True)
+    validation_result: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    error_details: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)

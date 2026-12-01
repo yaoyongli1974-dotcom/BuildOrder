@@ -19,12 +19,17 @@ pytest -q
 - `test_auth_hardening.py`：刷新令牌轮换与重放撤销全部会话、生产首管理员令牌三态、上传流式限额（4 例）。
 - `test_postgres_concurrency.py`：真实 PostgreSQL 下两线程并发保存，断言恰好一个 200、一个 409，
   版本号不重复（1 例；SQLite 下跳过）。
+- `test_formula_engine.py`：14 例——算术/聚合/Decimal 精度、类型/除零/空值、循环与依赖失败、
+  越界、恶意表达式、长度/深度/参数/区域/引用上限、结构校验。
+- `test_v12_governance.py`：4 例——治理元数据筛选/私有隔离/生命周期/历史资料、公式计算与安全、
+  规则分级/坐标定位/完成与导出阻断、迁移预览/映射/事务/回滚/历史兼容/审计。
+- `test_postgres_concurrency.py`：v1.2 增加并发模板迁移，两线程仅一个成功。
 - `test_layout_engine.py`：v1.1 表格引擎 5 例——15 张 starter 模板校验、资料级 `__layout`
   往返与非法布局拒绝、旧 `__merges` 重叠兼容、XLSX 合并/数值/日期/标题行/页脚、
   PDF 多页/重复表头/页码总页数/非合并长文本完整绘制、表格级校验规则、非法 `table_rules`
   在模板创建阶段被拒绝。
 
-结果基线：SQLite **16 passed, 1 skipped**；PostgreSQL 16 **17 passed**。
+结果基线：SQLite **34 passed, 2 skipped**；PostgreSQL 16 **36 passed**。
 
 ## 2. 模板校验
 
@@ -61,10 +66,12 @@ npm run test
 npm run build
 ```
 
-`frontend/tests/` 共 13 个测试文件、73 个用例，覆盖：格式化与表格坐标、API 客户端错误与
+`frontend/tests/` 共 14 个测试文件、75 个用例，覆盖：格式化与表格坐标、API 客户端错误与
 认证头、登录状态持久化、受保护路由与角色、通用 UI 状态、登录表单校验与成功跳转、
 项目列表真实数据与空状态、模板列表、资料目录树、表格渲染/合并/编辑/打印配置、
-版本历史快照；v1.1 增加行列增删移动、合并拆分、A1 引用重映射、序列化往返、结构操作
+版本历史快照；v1.1 增加行列增删移动、合并拆分、A1 引用重映射、序列化往返、结构操作；
+v1.2 增加模板筛选元数据、公式单元格渲染/错误、迁移预览差异与执行按钮；
+`npm run lint`（ESLint 9 + TypeScript/React Hooks）为 CI 门禁。
 不修改入参、500×100 上限拒绝、编辑器结构变更写入 `__layout` 与保存 payload。
 测试使用 jsdom + Testing Library，不依赖后端，也不把接口失败当作通过。
 

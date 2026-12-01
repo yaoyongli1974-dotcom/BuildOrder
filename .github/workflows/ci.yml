@@ -103,7 +103,7 @@ jobs:
       - run: python3 scripts/validate_templates.py --dir templates/starter --schema templates/schemas/template.schema.json
 
   frontend:
-    name: 前端 typecheck / test / build
+    name: 前端 lint / typecheck / test / build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -116,6 +116,7 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm run lint
       - run: npm run typecheck
       - run: npm run test
       - run: npm run build

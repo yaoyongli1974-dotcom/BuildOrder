@@ -1,12 +1,14 @@
-import re
 from datetime import datetime, timezone
+import re
 
-from sqlalchemy import select
+from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.errors import err
 from app.models.template import Template, TemplateVersion
 from app.schemas.template import TemplateCreate, ValidationResult, VersionCreate
+from app.services.formula_service import validate_formulas
 from app.services.table_layout_service import ref_to_rc, resolve_layout, validate_layout
 
 ALLOWED_FIELD_TYPES = {
@@ -14,11 +16,28 @@ ALLOWED_FIELD_TYPES = {
     "checkbox", "dynamic_table", "autofill", "readonly",
 }
 ALLOWED_PAGE_SIZES = {"A4", "A3", "B5", "Letter"}
+LIFECYCLE_STATES = {"draft", "review", "published", "deprecated", "disabled"}
+PUBLISHED_STATES = {"published", "active"}
+
+CELL_RULE_TYPES = {
+    "number", "integer", "decimal", "date", "text", "text_length", "regex",
+    "options", "formula", "min", "max",
+}
+
+
+def _now():
+    return datetime.now(timezone.utc).replace(tzinfo=None)
+
+
+def _valid_ref(ref, rows: int, cols: int) -> bool:
+    pos = ref_to_rc(str(ref))
+    return bool(pos and 0 <= pos[0] < rows and 0 <= pos[1] < cols)
 
 
 def validate_template(field_schema: dict, table_layout: dict,
                       validation_rules: dict | None = None,
-                      print_config: dict | None = None) -> ValidationResult:
+                      print_config: dict | None = None,
+                      formulas: dict | None = None) -> ValidationResult:
     errors: list[str] = []
     warnings: list[str] = []
     validation_rules = validation_rules or {}
@@ -49,46 +68,57 @@ def validate_template(field_schema: dict, table_layout: dict,
                 errors.append(f"字段 {name} 为选择类型时必须提供 options")
         if f.get("required") and f.get("default") not in (None, ""):
             warnings.append(f"字段 {name} 同时设置必填与默认值，请确认")
+        for bound in ("min_length", "max_length"):
+            if f.get(bound) is not None and not isinstance(f.get(bound), int):
+                errors.append(f"字段 {name} {bound} 必须为整数")
 
-    # 统一布局解析/校验：兼容旧模板，并为 v1.1 的行列/合并/单元格类型提供强校验
     normalized_layout = resolve_layout(table_layout, strict=True)
     errors.extend(validate_layout(normalized_layout))
+    rows, cols = normalized_layout["rows"], normalized_layout["cols"]
 
     for rule in (validation_rules.get("rules", []) or []):
         if isinstance(rule, dict) and rule.get("field") not in names:
             errors.append(f"校验规则引用了不存在的字段: {rule.get('field')}")
 
-    # v1.1 表格级校验规则：坐标必须在布局范围内，避免规则永远不生效或误报。
     table_rules = validation_rules.get("table_rules") or {}
     if not isinstance(table_rules, dict):
         errors.append("validation_rules.table_rules 必须为对象")
         table_rules = {}
-    rows, cols = normalized_layout["rows"], normalized_layout["cols"]
-
-    def valid_ref(ref) -> bool:
-        pos = ref_to_rc(str(ref))
-        return bool(pos and 0 <= pos[0] < rows and 0 <= pos[1] < cols)
 
     for ref in (table_rules.get("required_cells") or []):
-        if not valid_ref(ref):
+        if not _valid_ref(ref, rows, cols):
             errors.append(f"必填单元格引用越界: {ref}")
     for i, rule in enumerate(table_rules.get("cell_rules") or []):
         if not isinstance(rule, dict):
             errors.append(f"单元格规则 #{i} 必须为对象")
             continue
         ref = rule.get("ref")
-        if not valid_ref(ref):
+        if not _valid_ref(ref, rows, cols):
             errors.append(f"单元格规则 #{i} 引用越界: {ref}")
-        if rule.get("type") not in {"number", "date", "text"}:
-            errors.append(f"单元格规则 #{i} 类型无效: {rule.get('type')}")
+        ctype = rule.get("type")
+        if ctype not in CELL_RULE_TYPES:
+            errors.append(f"单元格规则 #{i} 类型无效: {ctype}")
         for bound in ("min", "max"):
-            if rule.get(bound) is not None and not isinstance(rule.get(bound), (int, float)):
+            if rule.get(bound) is not None and not isinstance(rule.get(bound), (int, float, str)):
                 errors.append(f"单元格规则 #{i} {bound} 必须为数字")
+        if rule.get("severity") not in (None, "error", "warning", "info"):
+            errors.append(f"单元格规则 #{i} severity 无效")
         if rule.get("pattern"):
+            if len(str(rule["pattern"])) > 200:
+                errors.append(f"单元格规则 #{i} 正则表达式过长")
+            else:
+                try:
+                    re.compile(str(rule["pattern"]))
+                except re.error:
+                    errors.append(f"单元格规则 #{i} 正则表达式无效")
+        if ctype == "formula" and not (rule.get("formula") or rule.get("expression")):
+            errors.append(f"单元格规则 #{i} 公式校验缺少 formula")
+        if ctype == "decimal" and rule.get("scale") is not None:
             try:
-                re.compile(str(rule["pattern"]))
-            except re.error:
-                errors.append(f"单元格规则 #{i} 正则表达式无效")
+                if not 0 <= int(rule["scale"]) <= 10:
+                    errors.append(f"单元格规则 #{i} scale 必须在 0-10")
+            except (TypeError, ValueError):
+                errors.append(f"单元格规则 #{i} scale 必须为整数")
     for i, rule in enumerate(table_rules.get("row_rules") or []):
         if not isinstance(rule, dict):
             errors.append(f"行规则 #{i} 必须为对象")
@@ -100,14 +130,31 @@ def validate_template(field_schema: dict, table_layout: dict,
             continue
         if not 0 <= row < rows:
             errors.append(f"行规则 #{i} 行号越界: {row}")
-        for col in (rule.get("required_cols") or []):
+        for col in (rule.get("required_cols") or []) + (rule.get("sum_cols") or []):
             try:
                 col_idx = int(col)
             except (TypeError, ValueError):
-                pos = ref_to_rc(str(col))
+                pos = ref_to_rc(f"{str(col).upper()}1")
                 col_idx = pos[1] if pos else -1
             if not 0 <= col_idx < cols:
                 errors.append(f"行规则 #{i} 列引用越界: {col}")
+        condition = rule.get("condition")
+        if condition is not None:
+            if not isinstance(condition, dict) or not _valid_ref(condition.get("ref"), rows, cols):
+                errors.append(f"行规则 #{i} condition.ref 越界或无效")
+    for i, rule in enumerate(table_rules.get("total_rules") or []):
+        if not isinstance(rule, dict):
+            errors.append(f"合计规则 #{i} 必须为对象")
+            continue
+        if not _valid_ref(rule.get("cell"), rows, cols):
+            errors.append(f"合计规则 #{i} 目标单元格越界")
+        if not rule.get("formula"):
+            errors.append(f"合计规则 #{i} 缺少 formula")
+
+    normalized_formulas, formula_errors = validate_formulas(formulas or {}, rows, cols)
+    errors.extend(formula_errors)
+    if normalized_formulas and not _valid_ref(next(iter(normalized_formulas)), rows, cols):
+        errors.append("公式目标单元格越界")
 
     ps = print_config.get("page_size", "A4")
     if ps not in ALLOWED_PAGE_SIZES:
@@ -124,59 +171,111 @@ def validate_template(field_schema: dict, table_layout: dict,
     return ValidationResult(valid=len(errors) == 0, errors=errors, warnings=warnings)
 
 
+def metadata_snapshot(tpl: Template) -> dict:
+    return {
+        "template_code": tpl.template_code,
+        "template_name": tpl.template_name,
+        "category": tpl.category,
+        "professional_type": tpl.professional_type,
+        "applicable_region": tpl.applicable_region,
+        "standard_reference": tpl.standard_reference,
+        "document_type": tpl.document_type,
+        "project_type": tpl.project_type,
+        "standard_code": tpl.standard_code,
+        "standard_name": tpl.standard_name,
+        "standard_version": tpl.standard_version,
+        "standard_effective_date": tpl.standard_effective_date.isoformat() if tpl.standard_effective_date else None,
+        "standard_expiry_date": tpl.standard_expiry_date.isoformat() if tpl.standard_expiry_date else None,
+        "keywords": tpl.keywords,
+        "applicable_scope": tpl.applicable_scope,
+        "source_note": tpl.source_note,
+        "description": tpl.description,
+        "schema_version": "1.2",
+    }
+
+
+def _new_version(tpl: Template, version: int, data, user_id: str, summary: str) -> TemplateVersion:
+    return TemplateVersion(
+        template_id=tpl.id, version=version, field_schema=data.field_schema,
+        table_layout=data.table_layout, validation_rules=data.validation_rules,
+        print_config=data.print_config, formulas=data.formulas or {},
+        status="draft", change_summary=summary, created_by=user_id,
+        schema_version="1.2",
+    )
+
+
 def create_template(db: Session, data: TemplateCreate, user_id: str) -> tuple[Template, TemplateVersion]:
     result = validate_template(data.field_schema, data.table_layout,
-                               data.validation_rules, data.print_config)
+                               data.validation_rules, data.print_config, data.formulas)
     if not result.valid:
         err(422, "INVALID_TEMPLATE", "模板结构校验失败", result.errors)
     if db.execute(select(Template).where(Template.template_code == data.template_code)).scalar_one_or_none():
         err(409, "TEMPLATE_CODE_EXISTS", "模板编码已存在")
+    if (data.standard_effective_date and data.standard_expiry_date
+            and data.standard_effective_date > data.standard_expiry_date):
+        err(422, "INVALID_STANDARD_DATES", "标准实施日期不能晚于失效日期")
     tpl = Template(
         template_code=data.template_code, template_name=data.template_name,
         category=data.category, professional_type=data.professional_type,
         applicable_region=data.applicable_region, standard_reference=data.standard_reference,
         source_note=data.source_note, description=data.description,
+        document_type=data.document_type, project_type=data.project_type,
+        standard_code=data.standard_code, standard_name=data.standard_name,
+        standard_version=data.standard_version,
+        standard_effective_date=data.standard_effective_date,
+        standard_expiry_date=data.standard_expiry_date,
+        keywords=data.keywords, applicable_scope=data.applicable_scope,
+        visibility=data.visibility,
         status="draft", current_version=1, created_by=user_id,
+        status_changed_at=_now(), status_changed_by=user_id,
     )
     db.add(tpl)
     db.flush()
-    ver = TemplateVersion(
-        template_id=tpl.id, version=1, field_schema=data.field_schema,
-        table_layout=data.table_layout, validation_rules=data.validation_rules,
-        print_config=data.print_config, status="draft",
-        change_summary="初始版本", created_by=user_id,
-    )
+    ver = _new_version(tpl, 1, data, user_id, "初始版本")
     db.add(ver)
     db.flush()
     tpl.current_version = 1
-    db.commit()
+    if data.publish:
+        _publish_in_session(db, tpl, ver)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        err(409, "TEMPLATE_CONFLICT", "模板编码或版本冲突，请刷新后重试")
     db.refresh(tpl)
     db.refresh(ver)
-    if data.publish:
-        publish_version(db, tpl, ver)
-        db.refresh(tpl)
-        db.refresh(ver)
     return tpl, ver
 
 
-def publish_version(db: Session, tpl: Template, ver: TemplateVersion) -> TemplateVersion:
+def _publish_in_session(db: Session, tpl: Template, ver: TemplateVersion) -> TemplateVersion:
     result = validate_template(ver.field_schema, ver.table_layout,
-                               ver.validation_rules, ver.print_config)
+                               ver.validation_rules, ver.print_config, ver.formulas)
     if not result.valid:
         err(422, "INVALID_TEMPLATE", "模板结构校验失败，禁止发布", result.errors)
     others = db.execute(
-        select(TemplateVersion).where(TemplateVersion.template_id == tpl.id)
+        select(TemplateVersion).where(TemplateVersion.template_id == tpl.id,
+                                      TemplateVersion.id != ver.id)
     ).scalars().all()
-    for o in others:
-        if o.status == "active":
-            o.status = "archived"
-            db.add(o)
-    ver.status = "active"
-    ver.published_at = datetime.now(timezone.utc).replace(tzinfo=None)
-    db.add(ver)
-    tpl.status = "active"
+    for other in others:
+        if other.status in PUBLISHED_STATES:
+            other.status = "archived"
+            db.add(other)
+    ver.status = "published"
+    tpl.status = "published"
     tpl.current_version = ver.version
+    tpl.status_changed_at = _now()
+    tpl.status_reason = ""
     db.add(tpl)
+    db.flush()
+    ver.metadata_snapshot = metadata_snapshot(tpl)
+    ver.published_at = _now()
+    db.add(ver)
+    db.flush()
+    return ver
+
+
+def publish_version(db: Session, tpl: Template, ver: TemplateVersion) -> TemplateVersion:
+    _publish_in_session(db, tpl, ver)
     db.commit()
     db.refresh(ver)
     return ver
@@ -184,29 +283,85 @@ def publish_version(db: Session, tpl: Template, ver: TemplateVersion) -> Templat
 
 def create_version(db: Session, tpl: Template, data: VersionCreate, user_id: str) -> TemplateVersion:
     result = validate_template(data.field_schema, data.table_layout,
-                               data.validation_rules, data.print_config)
+                               data.validation_rules, data.print_config, data.formulas)
     if not result.valid:
         err(422, "INVALID_TEMPLATE", "模板结构校验失败", result.errors)
-    next_v = tpl.current_version + 1
-    ver = TemplateVersion(
-        template_id=tpl.id, version=next_v, field_schema=data.field_schema,
-        table_layout=data.table_layout, validation_rules=data.validation_rules,
-        print_config=data.print_config, change_summary=data.change_summary,
-        status="draft", created_by=user_id,
-    )
+    locked = db.execute(
+        select(Template).where(Template.id == tpl.id).with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one_or_none()
+    if locked is not None:
+        tpl = locked
+    max_version = db.execute(
+        select(func.max(TemplateVersion.version)).where(TemplateVersion.template_id == tpl.id)
+    ).scalar_one() or 0
+    next_v = max(tpl.current_version, max_version) + 1
+    ver = _new_version(tpl, next_v, data, user_id, data.change_summary)
     db.add(ver)
     tpl.current_version = next_v
     db.add(tpl)
-    db.commit()
-    db.refresh(ver)
+    try:
+        db.flush()
+    except IntegrityError:
+        db.rollback()
+        err(409, "TEMPLATE_VERSION_CONFLICT", "模板版本已被其他操作创建，请刷新后重试")
     if data.publish:
-        publish_version(db, tpl, ver)
-        db.refresh(ver)
+        _publish_in_session(db, tpl, ver)
+    try:
+        db.commit()
+    except IntegrityError:
+        db.rollback()
+        err(409, "TEMPLATE_VERSION_CONFLICT", "模板版本已被其他操作创建，请刷新后重试")
+    db.refresh(ver)
     return ver
+
+
+def change_status(db: Session, tpl: Template, target: str, reason: str, user_id: str) -> Template:
+    if target not in LIFECYCLE_STATES:
+        err(422, "INVALID_TEMPLATE_STATUS", "无效的模板状态")
+    if target in {"deprecated", "disabled"} and not reason.strip():
+        err(422, "STATUS_REASON_REQUIRED", "废止或停用模板必须填写原因")
+    current = "published" if tpl.status == "active" else tpl.status
+    allowed = {
+        "draft": {"review", "published", "disabled"},
+        "review": {"draft", "published", "disabled"},
+        "published": {"deprecated", "disabled"},
+        "deprecated": {"published", "disabled"},
+        "disabled": {"draft"},
+    }
+    if target == current:
+        return tpl
+    if target not in allowed.get(current, set()):
+        err(409, "INVALID_STATUS_TRANSITION", f"不允许从 {current} 变更为 {target}")
+    if target == "published":
+        current_ver = db.execute(
+            select(func.count(TemplateVersion.id)).where(
+                TemplateVersion.template_id == tpl.id,
+                TemplateVersion.status.in_(PUBLISHED_STATES))
+        ).scalar_one()
+        if not current_ver:
+            err(422, "TEMPLATE_NOT_PUBLISHED", "模板没有已发布版本，不能标记为已发布")
+    tpl.status = target
+    tpl.status_reason = reason
+    tpl.status_changed_at = _now()
+    tpl.status_changed_by = user_id
+    db.add(tpl)
+    db.commit()
+    db.refresh(tpl)
+    return tpl
 
 
 def get_active_version(db: Session, version_id: str) -> TemplateVersion:
     ver = db.get(TemplateVersion, version_id)
-    if not ver or ver.status != "active":
+    if not ver or ver.status not in PUBLISHED_STATES:
         err(404, "TEMPLATE_VERSION_UNAVAILABLE", "模板版本不存在或未发布")
+    tpl = db.get(Template, ver.template_id)
+    if not tpl or tpl.status == "disabled":
+        err(404, "TEMPLATE_VERSION_UNAVAILABLE", "模板已停用")
     return ver
+
+
+def can_view_template(tpl: Template, user) -> bool:
+    if user.role == "system_admin" or tpl.visibility == "public":
+        return True
+    return bool(tpl.created_by and tpl.created_by == user.id)

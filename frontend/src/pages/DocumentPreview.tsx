@@ -4,7 +4,7 @@ import { Alert, Button, Descriptions, Modal, Space, Tabs, Tag, Typography, messa
 import { DownloadOutlined, PrinterOutlined } from '@ant-design/icons';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { documentsApi } from '../api/documents';
-import { exportsApi, preferences } from '../api/misc';
+import { exportsApi } from '../api/misc';
 import { downloadBlob, formatDate, normalizeCell } from '../utils/format';
 import { resolveLayout } from '../utils/tableOps';
 import { getErrorMessage } from '../api/client';
@@ -120,7 +120,19 @@ export function DocumentPreviewPage() {
                         <div key={String(label)}><Text type="secondary">{label}：</Text>{String(value ?? '—')}</div>
                       ))}
                     </div>
-                    <SheetTable layout={layout} cells={cells} merges={merges} className="preview-table" />
+                    <SheetTable layout={layout} cells={cells} merges={merges} className="preview-table"
+                      formulaValues={detail.formula_results} formulaErrors={detail.formula_errors} />
+                    {Object.keys(detail.formula_errors || {}).length > 0 && (
+                      <Alert
+                        type="error"
+                        showIcon
+                        style={{ marginTop: 12 }}
+                        message="公式计算错误"
+                        description={Object.entries(detail.formula_errors || {}).map(([ref, err]) => (
+                          <div key={ref}>{ref}：{err.message}（{err.code}）</div>
+                        ))}
+                      />
+                    )}
                     <div style={{ marginTop: 14 }}>
                       <Title level={5}>资料字段信息</Title>
                       <div className="preview-info-grid">
@@ -210,6 +222,8 @@ export function DocumentPreviewPage() {
         cells={cells}
         merges={merges}
         printConfig={detail.template.print_config}
+        formulaValues={detail.formula_results}
+        formulaErrors={detail.formula_errors}
       />
 
       <Modal
@@ -218,7 +232,7 @@ export function DocumentPreviewPage() {
         onCancel={() => { if (pdfUrl) URL.revokeObjectURL(pdfUrl); setPdfUrl(undefined); }}
         footer={null}
         width={900}
-        destroyOnClose
+        destroyOnHidden
       >
         {pdfUrl && <iframe className="pdf-frame" src={pdfUrl} title="PDF 预览" />}
       </Modal>

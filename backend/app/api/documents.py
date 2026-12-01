@@ -10,11 +10,12 @@ from app.core.deps import get_current_user
 from app.core.errors import err
 from app.models.document import Document, DocumentCategory, DocumentVersion
 from app.schemas.common import MessageOut, Page
+from app.schemas.migration import MigrationOut, MigrationPreviewIn, MigrationRunIn
 from app.schemas.document import (
     BatchIds, CategoryIn, CategoryOut, CopyIn, DocumentCreate, DocumentDetail,
     DocumentOut, DocumentSaveIn, DocumentVersionOut, MoveIn, ValidateOut,
 )
-from app.services import document_service, xlsx_service
+from app.services import document_service, migration_service, xlsx_service
 from app.services.permission import (
     check_project_access, check_project_writable, get_document_access,
 )
@@ -178,6 +179,30 @@ def save_document(document_id: str, payload: DocumentSaveIn, request: Request,
 def validate_document(document_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
     doc, _ = get_document_access(db, user, document_id)
     return document_service.validate_document(db, doc)
+
+
+@router.post("/documents/{document_id}/migrations/preview", summary="模板升级迁移预览（只读）")
+def preview_migration(document_id: str, payload: MigrationPreviewIn,
+                      db: Session = Depends(get_db), user=Depends(get_current_user)):
+    doc, _ = get_document_access(db, user, document_id, "editor")
+    return migration_service.preview(db, user, doc, payload.target_template_version_id, payload.mapping)
+
+
+@router.post("/documents/{document_id}/migrations", response_model=MigrationOut, summary="执行模板升级迁移")
+def run_migration(document_id: str, payload: MigrationRunIn, request: Request,
+                  db: Session = Depends(get_db), user=Depends(get_current_user)):
+    doc, project = get_document_access(db, user, document_id, "editor")
+    check_project_writable(project, user)
+    return migration_service.run(db, user, doc, payload.target_template_version_id,
+                                 payload.mapping, payload.expected_version,
+                                 payload.reason, request)
+
+
+@router.get("/documents/{document_id}/migrations", response_model=list[MigrationOut], summary="资料迁移记录")
+def list_migrations(document_id: str, db: Session = Depends(get_db),
+                    user=Depends(get_current_user)):
+    doc, _ = get_document_access(db, user, document_id)
+    return migration_service.list_migrations(db, doc)
 
 
 @router.get("/documents/{document_id}/versions", response_model=list[DocumentVersionOut], summary="版本列表")

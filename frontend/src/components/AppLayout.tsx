@@ -135,7 +135,7 @@ export function AppLayout() {
         />
         {!collapsed && (
           <div className="sider-footer">
-            <Text type="secondary">v1.0 · 资料全过程管理</Text>
+            <Text type="secondary">v1.2 · 资料全过程管理</Text>
           </div>
         )}
       </Sider>

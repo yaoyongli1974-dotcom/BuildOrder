@@ -134,6 +134,18 @@ export interface TemplateMeta {
   status: string;
   source_note: string;
   description: string;
+  document_type?: string;
+  project_type?: string;
+  standard_code?: string;
+  standard_name?: string;
+  standard_version?: string;
+  standard_effective_date?: string | null;
+  standard_expiry_date?: string | null;
+  keywords?: string;
+  applicable_scope?: string;
+  visibility?: 'public' | 'private';
+  status_reason?: string;
+  status_changed_at?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -146,8 +158,12 @@ export interface TemplateVersion {
   table_layout: TableLayout;
   validation_rules: Record<string, unknown>;
   print_config: PrintConfig;
+  formulas?: Record<string, string>;
+  metadata_snapshot?: Record<string, unknown>;
+  schema_version?: string;
   status: string;
   change_summary: string;
+  published_at?: string | null;
   created_at: string;
 }
 
@@ -254,6 +270,9 @@ export interface DocumentDetail {
   data: Record<string, unknown>;
   cells: Record<string, CellValue>;
   computed: Record<string, unknown>;
+  formulas: Record<string, string>;
+  formula_results: Record<string, string>;
+  formula_errors: Record<string, { code: string; message: string; ref?: string }>;
   template: {
     id: string;
     template_code: string;
@@ -263,6 +282,9 @@ export interface DocumentDetail {
     table_layout: TableLayout;
     validation_rules: Record<string, unknown>;
     print_config: PrintConfig;
+    formulas?: Record<string, string>;
+    metadata_snapshot?: Record<string, unknown>;
+    schema_version?: string;
   };
   project_info: Record<string, unknown>;
 }
@@ -270,7 +292,57 @@ export interface DocumentDetail {
 export interface ValidationIssue {
   field: string;
   message: string;
-  severity: 'error' | 'warning';
+  severity: 'error' | 'warning' | 'info';
+  rule_id?: string;
+  rule_type?: string;
+  coordinate?: string | null;
+  row_index?: number | null;
+  column_index?: number | null;
+  actual_value?: string | null;
+  expected_value?: string | null;
+  validation_status?: string;
+}
+
+export interface MigrationPreview {
+  document_id: string;
+  source_template_id: string;
+  source_template_version_id: string;
+  source_version: number;
+  target_template_id: string;
+  target_template_version_id: string;
+  target_version: number;
+  source_data_version: number;
+  layout_mode: 'target' | 'preserve';
+  field_mappings: Array<Record<string, unknown>>;
+  added_fields: string[];
+  removed_fields: string[];
+  changed_fields: Array<Record<string, unknown>>;
+  layout: Record<string, unknown>;
+  rules: Record<string, unknown>;
+  unmapped_data: Array<Record<string, unknown>>;
+  conflicts: Array<Record<string, unknown>>;
+  errors: string[];
+  validation: { valid: boolean; issues: ValidationIssue[]; error_count: number; warning_count: number };
+  lost_cells: Array<Record<string, unknown>>;
+  data_preview: Record<string, unknown>;
+  cells_preview_count: number;
+  can_migrate: boolean;
+}
+
+export interface DocumentMigration {
+  id: string;
+  document_id: string;
+  source_template_version_id: string;
+  target_template_version_id: string;
+  source_data_version: number;
+  target_data_version: number | null;
+  operator_id: string;
+  migration_mapping: Record<string, unknown>;
+  migration_status: string;
+  validation_result: Record<string, unknown>;
+  error_details: Record<string, unknown>;
+  created_at: string;
+  completed_at?: string | null;
 }
 
 export interface DocumentVersion {

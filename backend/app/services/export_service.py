@@ -17,6 +17,8 @@ from app.core.audit import record_audit
 from app.core.config import settings
 from app.core.errors import err
 from app.models.export import ExportJob
+from app.services.formula_service import effective_cells, evaluate_formulas, normalize_formulas
+from app.services.rule_service import validate_document_data
 from app.services.storage import storage
 from app.services.table_layout_service import merged_span_map, resolve_layout
 
@@ -78,10 +80,34 @@ def _cell_type(layout: dict, ref: str) -> dict:
     return raw if isinstance(raw, dict) else {}
 
 
+def _validated_export_cells(dd, ver):
+    """导出前统一计算公式并执行规则；ERROR 阻止正式文件输出，避免错误结果被当成有效数据。"""
+    layout = resolve_layout(ver.table_layout, dd.data or {})
+    merged_formulas = dict(ver.formulas or {})
+    overrides = (dd.data or {}).get("__formulas") or {}
+    if isinstance(overrides, dict):
+        for ref, value in overrides.items():
+            if value in (None, ""):
+                merged_formulas.pop(str(ref).upper(), None)
+            else:
+                merged_formulas[str(ref).upper()] = value
+    try:
+        formulas = normalize_formulas(merged_formulas)
+    except Exception as exc:
+        err(422, "FORMULA_ERROR", "公式配置无效", [getattr(exc, "message", str(exc))])
+    results, formula_errors = evaluate_formulas(
+        dd.cells or {}, formulas, layout["rows"], layout["cols"])
+    check = validate_document_data(ver, dd.data or {}, dd.cells or {}, results, formula_errors)
+    errors = [i.model_dump() for i in check.issues if i.severity == "error"]
+    if errors:
+        err(422, "DOCUMENT_VALIDATION_FAILED", "资料校验未通过，禁止导出正式文件", errors)
+    return effective_cells(dd.cells or {}, results), results
+
+
 def export_xlsx(db: Session, user, doc, dd, ver, request: Request | None = None) -> ExportJob:
     layout = resolve_layout(ver.table_layout, dd.data or {})
     rows, cols = layout["rows"], layout["cols"]
-    cells = dd.cells or {}
+    cells, formula_results = _validated_export_cells(dd, ver)
     styles = layout.get("styles", {}) or {}
     span, covered = merged_span_map(layout)
     wb = Workbook()
@@ -104,6 +130,13 @@ def export_xlsx(db: Session, user, doc, dd, ver, request: Request | None = None)
         value, style = _cell_value(cells, ref, styles)
         cell = ws.cell(row=r + 1, column=c + 1)
         ctype = _cell_type(layout, ref)
+        if ref in formula_results:
+            try:
+                cell.value = float(value)
+                cell.alignment = Alignment(wrap_text=True, horizontal="right", vertical="center")
+                continue
+            except (TypeError, ValueError):
+                pass
         if ctype.get("type") == "number" and value not in ("", None):
             try:
                 cell.value = float(value)
@@ -230,7 +263,7 @@ def export_pdf(db: Session, user, doc, dd, ver, project, request: Request | None
     total_weight = sum(weights) or cols
     colw = [float(w) / total_weight * available_w for w in weights]
     font_size = float(pc.get("font_size", 10))
-    cells = dd.cells or {}
+    cells, formula_results = _validated_export_cells(dd, ver)
     styles = layout.get("styles", {}) or {}
     span, covered = merged_span_map(layout)
     rowh = [max(3 * MM, float(h) * MM) for h in layout["rowHeights"]]

@@ -32,6 +32,22 @@ describe('表格渲染', () => {
     expect(screen.getByText('2026-03-01')).toBeInTheDocument();
   });
 
+  it('公式结果显示在只读公式单元格，错误显示错误码', () => {
+    const { rerender } = render(
+      <SheetTable layout={layout} cells={cells} merges={layout.merges}
+        formulaValues={{ B2: '2.17' }} />,
+    );
+    expect(screen.getByText('2.17')).toBeInTheDocument();
+    expect(screen.getByText('2.17').closest('td')).toHaveClass('formula-cell');
+
+    rerender(
+      <SheetTable layout={layout} cells={cells} merges={layout.merges}
+        formulaValues={{}} formulaErrors={{ B2: { code: 'FORMULA_DIV_ZERO', message: '除数为 0' } }} />,
+    );
+    expect(screen.getByText('#FORMULA_DIV_ZERO')).toBeInTheDocument();
+    expect(screen.getByText('#FORMULA_DIV_ZERO').closest('td')).toHaveClass('formula-error');
+  });
+
   it('可编辑模式把输入写回单元格', () => {
     const onChange = vi.fn();
     render(

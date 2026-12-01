@@ -55,13 +55,15 @@
 
 | 方法 | 路径 | 说明 | 权限 |
 | --- | --- | --- | --- |
-| GET | `/templates` | 模板列表；`search`、`status`、分页 | 登录 |
+| GET | `/templates` | 模板列表；支持 `search/status/category/professional_type/region/standard_version/document_type/project_type/effective_only/sort/order` 与分页 | 登录（仅 public 或本人私有） |
+| GET | `/templates/meta` | 返回库内实际存在的分类、专业、地区、标准版本、资料类型、工程类型、状态 | 登录 |
 | GET | `/templates/{template_id}` | 模板详情（含全部版本） | 登录 |
 | POST | `/templates` | 创建模板（同时创建 v1，可 `publish`）；见下方 payload | `system_admin` |
 | POST | `/templates/validate` | 离线校验模板结构，不落库 | 登录 |
 | POST | `/templates/{template_id}/validate` | 以版本 payload 校验模板结构 | 登录 |
 | POST | `/templates/{template_id}/versions` | 发布新版本 `{field_schema,table_layout,...,change_summary,publish}` | `system_admin` |
 | POST | `/templates/{template_id}/publish?version_id=...` | 发布指定版本（其余版本转 archived） | `system_admin` |
+| PATCH | `/templates/{template_id}/status` | 生命周期 `{status,reason,version_id?}`；deprecated/disabled 必须 reason | `system_admin` |
 | GET | `/templates/{template_id}/versions` | 版本列表 | 登录 |
 
 创建模板 payload（与 `templates/starter/*.json` 完全一致）：
@@ -76,6 +78,17 @@
   "standard_reference": "示例表格，不引用具体规范条文",
   "source_note": "原创示例……",
   "description": "……",
+  "document_type": "检验批",
+  "project_type": "住宅",
+  "standard_code": "GB 50300-2013",
+  "standard_name": "建筑工程施工质量验收统一标准",
+  "standard_version": "2013版",
+  "standard_effective_date": "2014-06-01",
+  "standard_expiry_date": null,
+  "keywords": "检验批,质量验收",
+  "applicable_scope": "示例范围",
+  "visibility": "public",
+  "formulas": {"D2": "=SUM(B2:B10)", "D3": "=ROUND(D2/3,2)"},
   "field_schema": {"fields": [{"name": "project_name", "label": "工程名称", "type": "autofill", "autoFill": "project.name", "required": true}]},
   "table_layout": {
     "rows": 10, "cols": 6, "headerRows": 1,
@@ -111,6 +124,12 @@
 `A4/A3/B5/Letter`；页边距在 0-60mm；`rules` 引用字段、`table_rules` 的 A1 坐标/行列引用
 必须存在。规则表达式只支持受控的简单比较 `字段 >=|<=|>|<|== 字段`，不执行任意代码。
 
+`formulas` 以 A1 单元格为键，支持常量、单元格/区域引用、`+ - * /`、括号与
+`SUM/COUNT/MIN/MAX/AVERAGE/ROUND`；公式长度 ≤500、AST ≤200 节点、深度 ≤20、引用 ≤100、
+单区域 ≤2000 格、参数 ≤20。公式结果单独返回，不覆盖原始输入。运行期错误在
+`formula_errors` 中定位，完成资料与正式导出会被阻断。模板状态为
+`draft/review/published/deprecated/disabled`，已发布版本不可修改。
+
 资料级表格结构修改放在保存请求的 `data.__layout`，字段同上；旧 `data.__merges` 仍兼容。
 布局非法返回 422 `INVALID_LAYOUT`，详情在 `error.details`。
 
@@ -128,7 +147,10 @@
 | PATCH | `/documents/{document_id}` | 修改 `title`/`code`/`status`；每次生成新版本 | `editor` 且未归档 |
 | DELETE | `/documents/{document_id}` | 删除资料；审计中保留数据快照 | `editor` 且未归档 |
 | POST | `/documents/{document_id}/save` | 保存 `{version,data,cells,reason?,change_summary?,status?}`；版本不匹配返回 409 并回传服务端最新数据 | `editor` 且未归档 |
-| POST | `/documents/{document_id}/validate` | 校验必填、数值范围、日期格式、选项、正则与业务规则 | 项目成员 |
+| POST | `/documents/{document_id}/validate` | 统一校验字段/单元格/行/合计/公式，返回 `rule_id/rule_type/severity/coordinate/actual_value/expected_value` | 项目成员 |
+| POST | `/documents/{document_id}/migrations/preview` | 只读迁移预览 `{target_template_version_id,mapping}`：字段/布局/规则/公式差异、冲突、转换结果、`can_migrate` | 项目 `editor` |
+| POST | `/documents/{document_id}/migrations` | 执行迁移 `{target_template_version_id,mapping,expected_version,reason}`；事务生成新资料版本并写迁移记录/审计 | 项目 `editor` 且未归档 |
+| GET | `/documents/{document_id}/migrations` | 迁移记录列表 | 项目成员 |
 | GET | `/documents/{document_id}/versions` | 资料版本列表（倒序） | 项目成员 |
 | POST | `/documents/{document_id}/restore/{version_id}` | 恢复历史版本（生成新版本，不删除历史） | `editor` 且未归档 |
 | POST | `/documents/{document_id}/copy` | 复制资料 `{target_project_id?,target_category_id?,title?}` | `editor` 且未归档 |

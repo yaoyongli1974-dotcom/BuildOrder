@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Date, DateTime, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base import TimestampMixin, UUIDPkMixin, utcnow
@@ -23,6 +23,20 @@ class Template(UUIDPkMixin, TimestampMixin, Base):
     source_note: Mapped[str] = mapped_column(Text, nullable=False, default="")
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    # v1.2 标准模板治理：分类、标准、生命周期与可见性
+    document_type: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    project_type: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    standard_code: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    standard_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
+    standard_version: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    standard_effective_date: Mapped[Optional[datetime]] = mapped_column(Date, nullable=True)
+    standard_expiry_date: Mapped[Optional[datetime]] = mapped_column(Date, nullable=True)
+    keywords: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    applicable_scope: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    visibility: Mapped[str] = mapped_column(String(20), nullable=False, default="public", index=True)
+    status_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    status_changed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
+    status_changed_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
 
 
 class TemplateVersion(UUIDPkMixin, TimestampMixin, Base):
@@ -35,6 +49,9 @@ class TemplateVersion(UUIDPkMixin, TimestampMixin, Base):
     table_layout: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
     validation_rules: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
     print_config: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    formulas: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    metadata_snapshot: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    schema_version: Mapped[str] = mapped_column(String(20), nullable=False, default="1.2")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft", index=True)
     change_summary: Mapped[str] = mapped_column(Text, nullable=False, default="")
     created_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)

@@ -13,7 +13,7 @@ from app.core.audit import record_audit
 from app.core.config import settings
 from app.core.errors import err
 from app.models.project import Project
-from app.models.template import TemplateVersion
+from app.models.template import Template, TemplateVersion
 from app.models.document import DocumentData
 from app.schemas.document import DocumentCreate, DocumentSaveIn, ImportConfirm
 from app.services import document_service
@@ -93,8 +93,11 @@ def parse_workbook(content: bytes, filename: str) -> dict:
 def import_to_document(db: Session, user, project: Project, data: ImportConfirm,
                        request: Request | None = None):
     ver = db.get(TemplateVersion, data.template_version_id)
-    if not ver or ver.status != "active":
+    if not ver or ver.status not in {"published", "active"}:
         err(404, "TEMPLATE_VERSION_UNAVAILABLE", "模板版本不存在或未发布")
+    tpl = db.get(Template, ver.template_id)
+    if not tpl or tpl.status == "disabled":
+        err(404, "TEMPLATE_VERSION_UNAVAILABLE", "模板已停用")
     if data.rows > settings.MAX_IMPORT_ROWS or data.cols > settings.MAX_IMPORT_COLS:
         err(400, "TOO_LARGE", "导入表格行列数超过限制")
     doc, _ = document_service.create_document(db, user, project, DocumentCreate(

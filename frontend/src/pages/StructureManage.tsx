@@ -1,6 +1,6 @@
 import { useMemo, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Button, Form, Input, InputNumber, Modal, Select, Space, Tree, Typography, message } from 'antd';
+import { Button, Form, Input, InputNumber, Modal, Select, Tree, Typography, message } from 'antd';
 import {
   ArrowDownOutlined,
   ArrowUpOutlined,
@@ -152,7 +152,7 @@ export function StructurePage() {
         onCancel={() => setEditing(null)}
         onOk={submit}
         confirmLoading={create.isPending || update.isPending}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={form} layout="vertical" requiredMark={false}>
           <Form.Item label="节点名称" name="name" rules={[{ required: true, message: '请输入节点名称' }]}>

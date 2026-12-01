@@ -54,6 +54,9 @@ class DocumentDetail(BaseModel):
     data: dict = Field(default_factory=dict)
     cells: dict = Field(default_factory=dict)
     computed: dict = Field(default_factory=dict)
+    formulas: dict = Field(default_factory=dict)
+    formula_results: dict = Field(default_factory=dict)
+    formula_errors: dict = Field(default_factory=dict)
     template: dict = Field(default_factory=dict)
     project_info: dict = Field(default_factory=dict)
 
@@ -77,11 +80,21 @@ class ValidationIssue(BaseModel):
     field: str
     message: str
     severity: str = "error"
+    rule_id: str = ""
+    rule_type: str = ""
+    coordinate: Optional[str] = None
+    row_index: Optional[int] = None
+    column_index: Optional[int] = None
+    actual_value: Optional[str] = None
+    expected_value: Optional[str] = None
+    validation_status: str = "failed"
 
 
 class ValidateOut(BaseModel):
     valid: bool
     issues: list[ValidationIssue] = Field(default_factory=list)
+    error_count: int = 0
+    warning_count: int = 0
 
 
 class DocumentVersionOut(ORMModel):
@@ -91,6 +104,8 @@ class DocumentVersionOut(ORMModel):
     data: dict
     cells: dict
     computed: dict
+    formula_results: dict = Field(default_factory=dict)
+    formula_errors: dict = Field(default_factory=dict)
     template_version_id: str
     reason: str
     change_summary: str

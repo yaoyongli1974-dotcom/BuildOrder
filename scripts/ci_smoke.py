@@ -15,6 +15,7 @@ import hashlib
 import json
 import os
 import sys
+import time
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -89,16 +90,51 @@ def seed(args) -> None:
     base, token = state["base_url"], state["token"]
 
     _, project = request(base, "POST", "/api/v1/projects", {
-        "name": "CI 容器联调示例工程", "code": "CI-PRJ-001",
+        "name": "CI 容器联调示例工程", "code": f"CI-PRJ-{int(time.time())}",
         "build_unit": "示例建设单位", "construction_unit": "示例施工单位",
     }, token)
     pid = project["id"]
 
     _, page = request(base, "GET", "/api/v1/templates?page_size=50", token=token)
     assert page["items"], "没有可用模板，请先执行 import_templates.py"
-    tid = page["items"][0]["id"]
-    _, detail = request(base, "GET", f"/api/v1/templates/{tid}", token=token)
-    version_id = detail["versions"][0]["id"]
+    tid = version = detail = None
+    for item in page["items"]:
+        _, candidate = request(base, "GET", f"/api/v1/templates/{item['id']}", token=token)
+        candidate_version = candidate["versions"][0]
+        rules = candidate_version.get("validation_rules") or {}
+        if rules.get("table_rules") or candidate_version.get("formulas"):
+            continue
+        tid, detail, version = item["id"], candidate, candidate_version
+        break
+    assert tid and version, "没有适合 CI 冒烟的无表格规则模板"
+    version_id = version["id"]
+    # 模板必填字段使用明确示例值填充，保证正式 PDF 导出能通过规则校验。
+    seed_data = {"date": "2026-12-01", "description": "容器联调保存",
+                 "amount": 1, "quality": "合格",
+                 "rows": [{"item": "钢筋", "result": "合格"}]}
+    for field in (version.get("field_schema") or {}).get("fields", []):
+        if not field.get("required") or field.get("autoFill"):
+            continue
+        name = field.get("name")
+        if not name or name in seed_data:
+            continue
+        ftype = field.get("type")
+        if ftype == "date":
+            seed_data[name] = "2026-12-01"
+        elif ftype in {"number", "integer"}:
+            seed_data[name] = 1
+        elif ftype in {"select", "multiselect"}:
+            options = field.get("options") or []
+            first = options[0] if options else ""
+            if isinstance(first, dict):
+                first = first.get("value", first.get("label", ""))
+            seed_data[name] = [first] if ftype == "multiselect" else first
+        elif ftype == "checkbox":
+            seed_data[name] = True
+        elif ftype == "dynamic_table":
+            seed_data[name] = []
+        else:
+            seed_data[name] = "CI 示例内容"
 
     _, category = request(base, "POST", f"/api/v1/projects/{pid}/categories", {
         "name": "CI 资料目录", "code": "CI-CAT"}, token)
@@ -108,9 +144,7 @@ def seed(args) -> None:
     }, token)
     did = doc["id"]
     _, saved = request(base, "POST", f"/api/v1/documents/{did}/save", {
-        "version": 1, "data": {"date": "2026-12-01", "description": "容器联调保存",
-                               "amount": 1, "quality": "合格",
-                               "rows": [{"item": "钢筋", "result": "合格"}]},
+        "version": 1, "data": seed_data,
         "cells": {"A1": "容器联调", "B2": "持久化验证"}, "reason": "CI 首次保存",
     }, token)
     assert saved["document"]["version"] == 2, saved

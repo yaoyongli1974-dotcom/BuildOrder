@@ -1,29 +1,30 @@
-import { useEffect, useState } from 'react';
+import { Suspense, lazy, useEffect, useState } from 'react';
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, QueryCache, MutationCache } from '@tanstack/react-query';
-import { App as AntdApp, ConfigProvider, message, theme } from 'antd';
+import { App as AntdApp, ConfigProvider, message, Spin, theme } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
 import { ApiException } from './api/client';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { AppLayout } from './components/AppLayout';
 import { DEFAULT_PREFERENCES, preferences } from './api/misc';
-import { LoginPage } from './pages/Login';
-import { RegisterPage } from './pages/Register';
-import { DashboardPage } from './pages/Dashboard';
-import { ProjectListPage } from './pages/ProjectList';
-import { ProjectFormPage } from './pages/ProjectForm';
-import { ProjectDetailPage } from './pages/ProjectDetail';
-import { StructurePage } from './pages/StructureManage';
-import { CategoryPage } from './pages/CategoryManage';
-import { MembersPage } from './pages/Members';
-import { AuditPage } from './pages/AuditLog';
-import { TemplateListPage } from './pages/TemplateList';
-import { TemplateDetailPage } from './pages/TemplateDetail';
-import { DocumentEditorPage } from './pages/DocumentEditor';
-import { DocumentPreviewPage } from './pages/DocumentPreview';
-import { VersionHistoryPage } from './pages/VersionHistory';
-import { AttachmentPage } from './pages/AttachmentManage';
-import { SettingsPage } from './pages/Settings';
+const LoginPage = lazy(() => import('./pages/Login').then((m) => ({ default: m.LoginPage })));
+const RegisterPage = lazy(() => import('./pages/Register').then((m) => ({ default: m.RegisterPage })));
+const DashboardPage = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.DashboardPage })));
+const ProjectListPage = lazy(() => import('./pages/ProjectList').then((m) => ({ default: m.ProjectListPage })));
+const ProjectFormPage = lazy(() => import('./pages/ProjectForm').then((m) => ({ default: m.ProjectFormPage })));
+const ProjectDetailPage = lazy(() => import('./pages/ProjectDetail').then((m) => ({ default: m.ProjectDetailPage })));
+const StructurePage = lazy(() => import('./pages/StructureManage').then((m) => ({ default: m.StructurePage })));
+const CategoryPage = lazy(() => import('./pages/CategoryManage').then((m) => ({ default: m.CategoryPage })));
+const MembersPage = lazy(() => import('./pages/Members').then((m) => ({ default: m.MembersPage })));
+const AuditPage = lazy(() => import('./pages/AuditLog').then((m) => ({ default: m.AuditPage })));
+const TemplateListPage = lazy(() => import('./pages/TemplateList').then((m) => ({ default: m.TemplateListPage })));
+const TemplateDetailPage = lazy(() => import('./pages/TemplateDetail').then((m) => ({ default: m.TemplateDetailPage })));
+const DocumentEditorPage = lazy(() => import('./pages/DocumentEditor').then((m) => ({ default: m.DocumentEditorPage })));
+const DocumentPreviewPage = lazy(() => import('./pages/DocumentPreview').then((m) => ({ default: m.DocumentPreviewPage })));
+const VersionHistoryPage = lazy(() => import('./pages/VersionHistory').then((m) => ({ default: m.VersionHistoryPage })));
+const AttachmentPage = lazy(() => import('./pages/AttachmentManage').then((m) => ({ default: m.AttachmentPage })));
+const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })));
+const MigrationPage = lazy(() => import('./pages/TemplateMigration').then((m) => ({ default: m.TemplateMigrationPage })));
 
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
@@ -44,8 +45,13 @@ export const queryClient = new QueryClient({
 });
 
 /** 可测试的路由树（不绑定 BrowserRouter） */
+function RouteFallback() {
+  return <div style={{ display: 'grid', placeItems: 'center', minHeight: 240 }}><Spin size="large" /></div>;
+}
+
 export function AppRoutes() {
   return (
+    <Suspense fallback={<RouteFallback />}>
     <Routes>
       <Route path="/login" element={<LoginPage />} />
       <Route path="/register" element={<RegisterPage />} />
@@ -66,11 +72,13 @@ export function AppRoutes() {
           <Route path="documents/:id/preview" element={<DocumentPreviewPage />} />
           <Route path="documents/:id/versions" element={<VersionHistoryPage />} />
           <Route path="documents/:id/attachments" element={<AttachmentPage />} />
+          <Route path="documents/:id/migrate" element={<MigrationPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
       </Route>
       <Route path="*" element={<Navigate to="/" replace />} />
     </Routes>
+    </Suspense>
   );
 }
 

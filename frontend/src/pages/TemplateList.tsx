@@ -78,6 +78,11 @@ export function TemplateListPage() {
   const isAdmin = user?.role === 'system_admin';
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState<string | undefined>();
+  const [category, setCategory] = useState<string | undefined>();
+  const [professional, setProfessional] = useState<string | undefined>();
+  const [region, setRegion] = useState<string | undefined>();
+  const [standardVersion, setStandardVersion] = useState<string | undefined>();
+  const [effectiveOnly, setEffectiveOnly] = useState(false);
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(20);
   const [createOpen, setCreateOpen] = useState(false);
@@ -85,9 +90,14 @@ export function TemplateListPage() {
   const [form] = Form.useForm<TemplateInput>();
 
   const { data, isLoading, isError, refetch } = useQuery({
-    queryKey: ['templates', search, status, page, pageSize],
-    queryFn: () => templatesApi.list({ search: search || undefined, status, page, page_size: pageSize }),
+    queryKey: ['templates', search, status, category, professional, region, standardVersion, effectiveOnly, page, pageSize],
+    queryFn: () => templatesApi.list({
+      search: search || undefined, status, category, professional_type: professional,
+      region, standard_version: standardVersion, effective_only: effectiveOnly,
+      page, page_size: pageSize,
+    }),
   });
+  const { data: meta } = useQuery({ queryKey: ['templates', 'meta'], queryFn: () => templatesApi.meta() });
 
   const parseForm = async (): Promise<TemplateInput> => {
     const values = await form.validateFields();
@@ -97,6 +107,9 @@ export function TemplateListPage() {
       table_layout: JSON.parse(String(values.table_layout)),
       validation_rules: JSON.parse(String(values.validation_rules || '{}')),
       print_config: JSON.parse(String(values.print_config || '{}')),
+      formulas: JSON.parse(String(values.formulas || '{}')),
+      standard_effective_date: values.standard_effective_date || null,
+      standard_expiry_date: values.standard_expiry_date || null,
     };
   };
 
@@ -150,10 +163,28 @@ export function TemplateListPage() {
           value={status}
           onChange={(v) => { setStatus(v); setPage(1); }}
           options={[
-            { value: 'active', label: '已发布' },
+            { value: 'published', label: '已发布' },
             { value: 'draft', label: '草稿' },
+            { value: 'review', label: '审核中' },
+            { value: 'deprecated', label: '已废止' },
+            { value: 'disabled', label: '已停用' },
           ]}
         />
+        <Select allowClear placeholder="分类" style={{ width: 140 }} value={category}
+          onChange={(v) => { setCategory(v); setPage(1); }}
+          options={(meta?.categories || []).map((v) => ({ value: v, label: v }))} />
+        <Select allowClear placeholder="专业" style={{ width: 130 }} value={professional}
+          onChange={(v) => { setProfessional(v); setPage(1); }}
+          options={(meta?.professional_types || []).map((v) => ({ value: v, label: v }))} />
+        <Select allowClear placeholder="地区" style={{ width: 140 }} value={region}
+          onChange={(v) => { setRegion(v); setPage(1); }}
+          options={(meta?.regions || []).map((v) => ({ value: v, label: v }))} />
+        <Select allowClear placeholder="标准版本" style={{ width: 130 }} value={standardVersion}
+          onChange={(v) => { setStandardVersion(v); setPage(1); }}
+          options={(meta?.standard_versions || []).map((v) => ({ value: v, label: v }))} />
+        <Button type={effectiveOnly ? 'primary' : 'default'} onClick={() => { setEffectiveOnly(!effectiveOnly); setPage(1); }}>
+          仅当前有效
+        </Button>
       </Space>
       {isError ? (
         <ErrorState message="模板列表加载失败" onRetry={() => refetch()} />
@@ -180,8 +211,11 @@ export function TemplateListPage() {
               ),
             },
             { title: '模板编码', dataIndex: 'template_code', width: 160 },
-            { title: '分类', dataIndex: 'category', width: 140, render: (v: string) => v || '—' },
-            { title: '专业类型', dataIndex: 'professional_type', width: 140, render: (v: string) => v || '—' },
+            { title: '分类', dataIndex: 'category', width: 130, render: (v: string) => v || '—' },
+            { title: '专业类型', dataIndex: 'professional_type', width: 110, render: (v: string) => v || '—' },
+            { title: '标准编号', dataIndex: 'standard_code', width: 150, render: (v: string, r) => v || r.standard_reference || '—' },
+            { title: '标准版本', dataIndex: 'standard_version', width: 100, render: (v: string) => v || '—' },
+            { title: '地区', dataIndex: 'applicable_region', width: 130, render: (v: string) => v || '—' },
             { title: '当前版本', dataIndex: 'current_version', width: 100, render: (v: number) => `V${v}` },
             { title: '状态', dataIndex: 'status', width: 100, render: (v: string) => <StatusTag status={v} /> },
             { title: '更新时间', dataIndex: 'updated_at', width: 150, render: (v: string) => formatDate(v, true) },
@@ -198,7 +232,7 @@ export function TemplateListPage() {
         okText="创建模板"
         confirmLoading={create.isPending || validate.isPending}
         width={720}
-        destroyOnClose
+        destroyOnHidden
       >
         <Paragraph type="secondary">
           模板由字段定义、表格布局、校验规则与打印配置组成。填写后请先校验结构再创建。
@@ -213,14 +247,27 @@ export function TemplateListPage() {
             </Form.Item>
             <Form.Item label="分类" name="category"><Input placeholder="例如：施工资料" /></Form.Item>
             <Form.Item label="专业类型" name="professional_type"><Input placeholder="例如：土建" /></Form.Item>
+            <Form.Item label="资料类型" name="document_type"><Input placeholder="例如：检验批" /></Form.Item>
+            <Form.Item label="工程类型" name="project_type"><Input placeholder="例如：住宅" /></Form.Item>
             <Form.Item label="适用地区" name="applicable_region"><Input /></Form.Item>
             <Form.Item label="参考标准" name="standard_reference"><Input /></Form.Item>
+            <Form.Item label="标准编号" name="standard_code"><Input placeholder="例如：GB 50300-2013" /></Form.Item>
+            <Form.Item label="标准名称" name="standard_name"><Input /></Form.Item>
+            <Form.Item label="标准版本" name="standard_version"><Input placeholder="例如：2013版" /></Form.Item>
+            <Form.Item label="可见性" name="visibility" initialValue="public">
+              <Select options={[{ value: 'public', label: '公开' }, { value: 'private', label: '私有' }]} />
+            </Form.Item>
+            <Form.Item label="标准实施日期" name="standard_effective_date"><Input type="date" /></Form.Item>
+            <Form.Item label="标准失效日期" name="standard_expiry_date"><Input type="date" /></Form.Item>
           </div>
+          <Form.Item label="关键词" name="keywords"><Input placeholder="逗号分隔，用于检索" /></Form.Item>
+          <Form.Item label="适用范围" name="applicable_scope"><Input.TextArea rows={2} /></Form.Item>
           <Form.Item label="描述" name="description"><Input.TextArea rows={2} /></Form.Item>
           <JsonField label="字段定义 field_schema（JSON）" name="field_schema" defaultValue={DEFAULT_SCHEMA} required />
           <JsonField label="表格布局 table_layout（JSON）" name="table_layout" defaultValue={DEFAULT_LAYOUT} required />
           <JsonField label="校验规则 validation_rules（JSON）" name="validation_rules" defaultValue="{}" />
           <JsonField label="打印配置 print_config（JSON）" name="print_config" defaultValue={DEFAULT_PRINT} />
+          <JsonField label={'公式 formulas（JSON，例如 {"D2": "=SUM(B2:B10)"}）'} name="formulas" defaultValue="{}" />
           <Form.Item label="发布设置" name="publish" initialValue>
             <Select
               options={[

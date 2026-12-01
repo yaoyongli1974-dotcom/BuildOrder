@@ -105,7 +105,7 @@ def test_template_validation_and_version_rules():
         r = c.post(f"{BASE}/templates", json=good, headers=auth(admin))
         assert r.status_code == 201, r.text
         tid = r.json()["id"]
-        assert r.json()["status"] == "active"
+        assert r.json()["status"] == "published"
         # 新版本递增，历史版本保持
         r = c.post(f"{BASE}/templates/{tid}/versions", json={
             **good, "field_schema": {"fields": [
@@ -115,7 +115,7 @@ def test_template_validation_and_version_rules():
         assert r.status_code == 201 and r.json()["version"] == 2, r.text
         versions = c.get(f"{BASE}/templates/{tid}/versions", headers=auth(admin)).json()
         assert {v["version"] for v in versions} == {1, 2}
-        assert sum(1 for v in versions if v["status"] == "active") == 1
+        assert sum(1 for v in versions if v["status"] == "published") == 1
 
 
 def test_input_validation_and_file_safety():

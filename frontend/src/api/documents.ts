@@ -9,7 +9,7 @@ import type {
   Page,
   StructureNode,
   StructureNodeInput,
-  ValidationIssue,
+  ValidationIssue, MigrationPreview, DocumentMigration,
 } from '../types/api';
 
 export const structuresApi = {
@@ -104,9 +104,24 @@ export const documentsApi = {
     }>(`/documents/${id}/save`, { method: 'POST', body: payload }),
 
   validate: (id: string) =>
-    request<{ valid: boolean; issues: ValidationIssue[] }>(`/documents/${id}/validate`, {
+    request<{ valid: boolean; issues: ValidationIssue[]; error_count?: number; warning_count?: number }>(`/documents/${id}/validate`, {
       method: 'POST',
     }),
+
+  previewMigration: (id: string, targetVersionId: string, mapping: Record<string, unknown>) =>
+    request<MigrationPreview>(`/documents/${id}/migrations/preview`, {
+      method: 'POST',
+      body: { target_template_version_id: targetVersionId, mapping },
+    }),
+
+  migrate: (id: string, payload: {
+    target_template_version_id: string;
+    mapping: Record<string, unknown>;
+    expected_version: number;
+    reason?: string;
+  }) => request<DocumentMigration>(`/documents/${id}/migrations`, { method: 'POST', body: payload }),
+
+  migrations: (id: string) => request<DocumentMigration[]>(`/documents/${id}/migrations`),
 
   versions: (id: string) => request<DocumentVersion[]>(`/documents/${id}/versions`),
 

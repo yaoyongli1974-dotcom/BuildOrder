@@ -142,5 +142,13 @@
     "signature": true,
     "font_size": 10
   },
-  "publish": true
+  "publish": true,
+  "document_type": "现场管理记录",
+  "project_type": "房屋建筑工程",
+  "standard_code": "",
+  "standard_name": "示例（非法定标准）",
+  "standard_version": "模板 v1.0",
+  "keywords": "现场检查记录",
+  "applicable_scope": "示例表格，不引用具体规范条文；使用前请按项目适用标准核对",
+  "visibility": "public"
 }

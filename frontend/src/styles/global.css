@@ -152,12 +152,16 @@ a { color: var(--brand); }
 .editor-sheet td.active { box-shadow: inset 0 0 0 1px var(--brand-accent); }
 .editor-sheet td input:focus { background: #fffdf2; }
 .editor-sheet td.invalid { box-shadow: inset 0 0 0 2px #ff7875; }
+.editor-sheet td.formula-cell { background: #f0f7ff; }
+.editor-sheet td.formula-error { background: #fff1f0; }
 .editor-toolbar-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
 .field-form { display: flex; flex-direction: column; gap: 12px; }
 .field-form-item label { display: block; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
 .field-form-item .ant-input, .field-form-item .ant-select, .field-form-item .ant-picker, .field-form-item .ant-input-number { width: 100%; }
 .issue-list { display: flex; flex-direction: column; gap: 6px; }
-.issue-item { font-size: 12px; padding: 6px 8px; border-radius: 5px; background: #fff1f0; color: #a8071a; }
+.issue-item { display: block; width: 100%; border: 0; text-align: left; font-size: 12px; padding: 6px 8px; border-radius: 5px; background: #fff1f0; color: #a8071a; cursor: pointer; }
+.issue-item:hover { filter: brightness(0.97); text-decoration: underline; }
+.issue-actual { color: #8c4a00; }
 .issue-item.warning { background: #fffbe6; color: #ad6800; }
 .save-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
 .save-status.saved { color: #389e0d; }

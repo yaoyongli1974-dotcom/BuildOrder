@@ -1,3 +1,4 @@
+from datetime import date
 from typing import Optional
 
 from fastapi import APIRouter, Depends, Request
@@ -7,41 +8,100 @@ from sqlalchemy.orm import Session
 from app.core.audit import record_audit
 from app.core.database import get_db
 from app.core.deps import get_current_user, get_pagination, require_system_admin
-from app.schemas.common import MessageOut, Page
+from app.core.errors import err
+from app.models.template import Template, TemplateVersion
+from app.schemas.common import Page
 from app.schemas.template import (
-    TemplateCreate, TemplateOut, TemplateVersionOut, ValidationResult, VersionCreate,
+    TemplateCreate, TemplateOut, TemplateStatusIn, TemplateVersionOut, ValidationResult, VersionCreate,
 )
 from app.services import template_service
 
 router = APIRouter(prefix="/templates", tags=["模板引擎"])
 
+SORT_FIELDS = {
+    "updated_at": Template.updated_at,
+    "created_at": Template.created_at,
+    "name": Template.template_name,
+    "code": Template.template_code,
+    "version": Template.current_version,
+}
+
+
+def _visible_query(user):
+    q = select(Template)
+    if user.role != "system_admin":
+        q = q.where(or_(Template.visibility == "public", Template.created_by == user.id))
+    return q
+
 
 @router.get("", response_model=Page[TemplateOut], summary="模板列表")
 def list_templates(
     search: Optional[str] = None, status: Optional[str] = None,
+    category: Optional[str] = None, professional_type: Optional[str] = None,
+    region: Optional[str] = None, standard_version: Optional[str] = None,
+    document_type: Optional[str] = None, project_type: Optional[str] = None,
+    effective_only: bool = False, sort: str = "updated_at", order: str = "desc",
     page: int = 1, page_size: int = 20,
     db: Session = Depends(get_db), user=Depends(get_current_user),
-    paging=Depends(get_pagination),
 ):
-    from app.models.template import Template
-    q = select(Template)
+    q = _visible_query(user)
     if search:
-        q = q.where(or_(Template.template_name.like(f"%{search}%"),
-                        Template.template_code.like(f"%{search}%")))
+        term = f"%{search}%"
+        q = q.where(or_(
+            Template.template_name.like(term), Template.template_code.like(term),
+            Template.keywords.like(term), Template.standard_code.like(term),
+            Template.standard_name.like(term),
+        ))
     if status:
-        q = q.where(Template.status == status)
+        q = q.where(Template.status == ("published" if status == "active" else status))
+    if category:
+        q = q.where(Template.category == category)
+    if professional_type:
+        q = q.where(Template.professional_type == professional_type)
+    if region:
+        q = q.where(Template.applicable_region == region)
+    if standard_version:
+        q = q.where(Template.standard_version == standard_version)
+    if document_type:
+        q = q.where(Template.document_type == document_type)
+    if project_type:
+        q = q.where(Template.project_type == project_type)
+    if effective_only:
+        today = date.today()
+        q = q.where(Template.status == "published")
+        q = q.where(or_(Template.standard_effective_date.is_(None), Template.standard_effective_date <= today))
+        q = q.where(or_(Template.standard_expiry_date.is_(None), Template.standard_expiry_date >= today))
     total = db.execute(select(func.count()).select_from(q.subquery())).scalar_one()
-    rows = db.execute(q.order_by(Template.created_at.desc()).offset((page-1)*page_size).limit(page_size)).scalars().all()
+    column = SORT_FIELDS.get(sort, Template.updated_at)
+    q = q.order_by(column.desc() if order != "asc" else column.asc())
+    rows = db.execute(q.offset((page - 1) * page_size).limit(page_size)).scalars().all()
     return Page(items=[TemplateOut.model_validate(t) for t in rows], total=total,
-                page=page, page_size=page_size, pages=(total+page_size-1)//page_size)
+                page=page, page_size=page_size, pages=(total + page_size - 1) // page_size)
+
+
+@router.get("/meta", summary="模板筛选元数据")
+def template_meta(db: Session = Depends(get_db), user=Depends(get_current_user)):
+    q = _visible_query(user)
+    rows = db.execute(q).scalars().all()
+
+    def distinct(attr):
+        return sorted({getattr(r, attr) for r in rows if getattr(r, attr)})
+
+    return {
+        "categories": distinct("category"),
+        "professional_types": distinct("professional_type"),
+        "regions": distinct("applicable_region"),
+        "standard_versions": distinct("standard_version"),
+        "document_types": distinct("document_type"),
+        "project_types": distinct("project_type"),
+        "statuses": ["draft", "review", "published", "deprecated", "disabled"],
+    }
 
 
 @router.get("/{template_id}", summary="模板详情（含版本）")
 def get_template(template_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    from app.models.template import Template, TemplateVersion
-    from app.core.errors import err
     t = db.get(Template, template_id)
-    if not t:
+    if not t or not template_service.can_view_template(t, user):
         err(404, "TEMPLATE_NOT_FOUND", "模板不存在")
     versions = db.execute(select(TemplateVersion).where(TemplateVersion.template_id == t.id)
                           .order_by(TemplateVersion.version.desc())).scalars().all()
@@ -54,7 +114,8 @@ def create_template(payload: TemplateCreate, request: Request, db: Session = Dep
                     admin=Depends(require_system_admin)):
     tpl, _ = template_service.create_template(db, payload, admin.id)
     record_audit(db, request, "template.create", "template", tpl.id,
-                 summary={"code": tpl.template_code, "name": tpl.template_name})
+                 summary={"code": tpl.template_code, "name": tpl.template_name,
+                          "status": tpl.status})
     db.commit()
     return TemplateOut.model_validate(tpl)
 
@@ -63,21 +124,24 @@ def create_template(payload: TemplateCreate, request: Request, db: Session = Dep
 def validate_template(payload: TemplateCreate, db: Session = Depends(get_db),
                       user=Depends(get_current_user)):
     return template_service.validate_template(payload.field_schema, payload.table_layout,
-                                              payload.validation_rules, payload.print_config)
+                                              payload.validation_rules, payload.print_config,
+                                              payload.formulas)
 
 
 @router.post("/{template_id}/validate", response_model=ValidationResult, summary="校验指定模板数据")
 def validate_template_data(template_id: str, payload: VersionCreate,
                            db: Session = Depends(get_db), user=Depends(get_current_user)):
+    tpl = db.get(Template, template_id)
+    if not tpl or not template_service.can_view_template(tpl, user):
+        err(404, "TEMPLATE_NOT_FOUND", "模板不存在")
     return template_service.validate_template(payload.field_schema, payload.table_layout,
-                                              payload.validation_rules, payload.print_config)
+                                              payload.validation_rules, payload.print_config,
+                                              payload.formulas)
 
 
 @router.post("/{template_id}/versions", response_model=TemplateVersionOut, status_code=201, summary="发布模板新版本")
 def create_version(template_id: str, payload: VersionCreate, request: Request,
                    db: Session = Depends(get_db), admin=Depends(require_system_admin)):
-    from app.models.template import Template
-    from app.core.errors import err
     tpl = db.get(Template, template_id)
     if not tpl:
         err(404, "TEMPLATE_NOT_FOUND", "模板不存在")
@@ -91,8 +155,6 @@ def create_version(template_id: str, payload: VersionCreate, request: Request,
 @router.post("/{template_id}/publish", response_model=TemplateVersionOut, summary="发布指定版本")
 def publish_version(template_id: str, version_id: str, request: Request,
                     db: Session = Depends(get_db), admin=Depends(require_system_admin)):
-    from app.models.template import Template, TemplateVersion
-    from app.core.errors import err
     tpl = db.get(Template, template_id)
     ver = db.get(TemplateVersion, version_id)
     if not tpl or not ver or ver.template_id != tpl.id:
@@ -104,14 +166,24 @@ def publish_version(template_id: str, version_id: str, request: Request,
     return TemplateVersionOut.model_validate(ver)
 
 
+@router.patch("/{template_id}/status", response_model=TemplateOut, summary="变更模板生命周期状态")
+def change_status(template_id: str, payload: TemplateStatusIn, request: Request,
+                  db: Session = Depends(get_db), admin=Depends(require_system_admin)):
+    tpl = db.get(Template, template_id)
+    if not tpl:
+        err(404, "TEMPLATE_NOT_FOUND", "模板不存在")
+    old = tpl.status
+    tpl = template_service.change_status(db, tpl, payload.status, payload.reason, admin.id)
+    record_audit(db, request, "template.status_change", "template", tpl.id,
+                 summary={"from": old, "to": tpl.status, "reason": payload.reason})
+    db.commit()
+    return TemplateOut.model_validate(tpl)
+
+
 @router.get("/{template_id}/versions", response_model=list[TemplateVersionOut], summary="模板版本列表")
 def list_versions(template_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
-    from app.models.template import TemplateVersion
-    from app.core.errors import err
-    from sqlalchemy import select
-    from app.models.template import Template
     t = db.get(Template, template_id)
-    if not t:
+    if not t or not template_service.can_view_template(t, user):
         err(404, "TEMPLATE_NOT_FOUND", "模板不存在")
     rows = db.execute(select(TemplateVersion).where(TemplateVersion.template_id == template_id)
                       .order_by(TemplateVersion.version.desc())).scalars().all()

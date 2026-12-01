@@ -1,12 +1,11 @@
 import { useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Alert, Button, Form, Input, Modal, Popconfirm, Select, Space, Table, Typography, message } from 'antd';
+import { Alert, Button, Form, Input, Modal, Popconfirm, Select, Table, Typography, message } from 'antd';
 import { DeleteOutlined, PlusOutlined } from '@ant-design/icons';
 import { useParams } from 'react-router-dom';
 import { projectsApi } from '../api/projects';
 import { getErrorMessage } from '../api/client';
 import { ErrorState, LoadingState, PageHeader, ProjectTabs } from '../components';
-import { ROLE_LABELS } from '../utils/format';
 import type { Member } from '../types/api';
 
 const { Text } = Typography;
@@ -116,7 +115,7 @@ export function MembersPage() {
         onCancel={() => { setAddOpen(false); form.resetFields(); }}
         onOk={() => form.validateFields().then((values) => add.mutate(values))}
         confirmLoading={add.isPending}
-        destroyOnClose
+        destroyOnHidden
       >
         <Alert
           type="info"

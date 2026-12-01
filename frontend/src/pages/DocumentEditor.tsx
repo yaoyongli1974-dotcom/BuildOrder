@@ -13,6 +13,7 @@ import {
   CopyOutlined,
   DownOutlined,
   FileTextOutlined,
+  FunctionOutlined,
   ItalicOutlined,
   LoadingOutlined,
   PaperClipOutlined,
@@ -28,7 +29,6 @@ import { useNavigate, useParams } from 'react-router-dom';
 import { documentsApi, categoriesApi } from '../api/documents';
 import { exportsApi, preferences } from '../api/misc';
 import { ApiException, getErrorMessage } from '../api/client';
-import { useAuthStore } from '../store/auth';
 import {
   EmptyState, ErrorState, LoadingState, PageHeader, StatusTag,
 } from '../components';
@@ -38,7 +38,7 @@ import {
 } from '../components/SheetTable';
 import { CopyDocumentModal, MoveDocumentModal } from '../components/DocumentDialogs';
 import {
-  categoryOptions, cellKey, downloadBlob, formatDate, normalizeCell, parseCellKey,
+  cellKey, downloadBlob, formatDate, normalizeCell, parseCellKey,
 } from '../utils/format';
 import {
   DEFAULT_COL_WIDTH, DEFAULT_ROW_HEIGHT_MM,
@@ -144,7 +144,7 @@ function SaveStatusView({
   if (status === 'error') {
     return (
       <span className="save-status error">
-        <Alert type="error" showIcon message={<span>保存失败：{message}　<Button size="small" type="link" onClick={onRetry}>重试</Button></span>} style={{ padding: '2px 8px' }} />
+        <Alert type="error" showIcon message={<span>保存失败：{message} <Button size="small" type="link" onClick={onRetry}>重试</Button></span>} style={{ padding: '2px 8px' }} />
       </span>
     );
   }
@@ -160,7 +160,6 @@ export function DocumentEditorPage() {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
   const prefs = useMemo(() => preferences.read(), []);
-  const user = useAuthStore((s) => s.user);
 
   const [history, setHistory] = useState<History | null>(null);
   const [version, setVersion] = useState(0);
@@ -177,6 +176,8 @@ export function DocumentEditorPage() {
   const [pdfUrl, setPdfUrl] = useState<string>();
   const [typeModalOpen, setTypeModalOpen] = useState(false);
   const [typeOptionsText, setTypeOptionsText] = useState('合格,不合格');
+  const [formulaOpen, setFormulaOpen] = useState(false);
+  const [formulaText, setFormulaText] = useState('');
   const initializedRef = useRef(false);
   const saveFnRef = useRef<() => Promise<void>>(async () => {});
 
@@ -396,6 +397,44 @@ export function DocumentEditorPage() {
     }
   }, [current, dirty, id, version]);
 
+  const formulaValues = detail?.formula_results || {};
+  const formulaErrors = detail?.formula_errors || {};
+
+  const openFormulaEditor = () => {
+    if (!anchor) return;
+    const overrides = (current?.data.__formulas || {}) as Record<string, string>;
+    setFormulaText(String(overrides[anchor] || detail?.formulas?.[anchor] || ''));
+    setFormulaOpen(true);
+  };
+
+  const applyFormula = () => {
+    if (!anchor) return;
+    const expr = formulaText.trim();
+    const existing = ((current?.data.__formulas || {}) as Record<string, string>);
+    const next = { ...existing };
+    if (expr) next[anchor] = expr;
+    else delete next[anchor];
+    commit((snap) => ({
+      ...snap,
+      data: { ...snap.data, __formulas: next },
+    }));
+    setFormulaOpen(false);
+    message.success(expr ? `已设置 ${anchor} 公式，保存后由服务端计算` : `已删除 ${anchor} 公式，保存后恢复手工值`);
+  };
+
+  const locateIssue = (issue: ValidationIssue) => {
+    const ref = issue.coordinate || issue.field;
+    const pos = parseCellKey(ref);
+    if (!pos) {
+      const field = fields.find((item) => item.name === issue.field);
+      if (field) message.info(`请在右侧字段面板定位：${field.label}`);
+      return;
+    }
+    setAnchor(ref);
+    setFocus(ref);
+    focusCell(layout, pos.row, pos.col);
+  };
+
   const doSave = useCallback(
     async (options?: { status?: string; reason?: string; force?: boolean }) => {
       const snapshot = history?.present;
@@ -418,9 +457,8 @@ export function DocumentEditorPage() {
         setConflict(null);
         message.success(result.message || '保存成功');
         queryClient.invalidateQueries({ queryKey: ['documents'] });
-        queryClient.setQueryData<DocumentDetail>(['document', id], (old) =>
-          old ? { ...old, document: result.document, data: snapshot.data, cells: snapshot.cells } : old,
-        );
+        const fresh = await documentsApi.get(id);
+        queryClient.setQueryData<DocumentDetail>(['document', id], fresh);
       } catch (error) {
         if (error instanceof ApiException && error.status === 409) {
           const details = (error.details || {}) as ConflictInfo;
@@ -654,6 +692,8 @@ export function DocumentEditorPage() {
           <Button icon={<UndoOutlined />} disabled={!history.past.length} onClick={undo}>撤销</Button>
           <Button icon={<RedoOutlined />} disabled={!history.future.length} onClick={redo}>重做</Button>
           <Button icon={<ReloadOutlined />} loading={validateMutation.isPending} onClick={() => validateMutation.mutate()}>校验</Button>
+          <Button icon={<FunctionOutlined />} disabled={!anchor || readonly} onClick={openFormulaEditor}>公式</Button>
+          <Button onClick={() => { if (dirty) void doSave(); navigate(`/documents/${id}/migrate`); }}>模板迁移</Button>
           <Button icon={<FileTextOutlined />} onClick={async () => { if (dirty) await doSave(); navigate(`/documents/${id}/preview`); }}>预览</Button>
           <Button icon={<ReloadOutlined />} loading={validateMutation.isPending} onClick={() => void doExport('pdf', true)}>PDF 预览</Button>
           <Button icon={<DownOutlined />} onClick={() => void doExport('xlsx')}>导出 Excel</Button>
@@ -846,6 +886,8 @@ export function DocumentEditorPage() {
                 selectedKeys={selectedKeys}
                 invalidKeys={invalidKeys}
                 activeKey={activeKey}
+                formulaValues={formulaValues}
+                formulaErrors={formulaErrors}
                 onSelect={(key, shift) => {
                   if (shift) setFocus(key);
                   else { setAnchor(key); setFocus(key); }
@@ -862,7 +904,9 @@ export function DocumentEditorPage() {
                 description={
                   <div className="issue-list">
                     {allIssues.map((issue, index) => (
-                      <div className={`issue-item ${issue.severity}`} key={`${issue.field}-${index}`}>{issue.message}</div>
+                      <button type="button" className={`issue-item ${issue.severity}`} key={`${issue.field}-${index}`} onClick={() => locateIssue(issue)}>
+                        {issue.coordinate || issue.field}：{issue.message}
+                      </button>
                     ))}
                   </div>
                 }
@@ -921,9 +965,12 @@ export function DocumentEditorPage() {
                       ) : (
                         <div className="issue-list">
                           {allIssues.map((issue, index) => (
-                            <div className={`issue-item ${issue.severity}`} key={`${issue.field}-${index}`}>
-                              <strong>{issue.field}</strong>：{issue.message}
-                            </div>
+                            <button type="button" className={`issue-item ${issue.severity}`} key={`${issue.field}-${index}`} onClick={() => locateIssue(issue)}>
+                              <strong>{issue.coordinate || issue.field}</strong>：{issue.message}
+                              {issue.actual_value !== null && issue.actual_value !== undefined && (
+                                <span className="issue-actual">（实际：{issue.actual_value}）</span>
+                              )}
+                            </button>
                           ))}
                         </div>
                       )}
@@ -946,7 +993,35 @@ export function DocumentEditorPage() {
         cells={current.cells}
         merges={merges}
         printConfig={detail.template.print_config}
+        formulaValues={formulaValues}
+        formulaErrors={formulaErrors}
       />
+
+      <Modal
+        title={`单元格公式 ${anchor || ''}`}
+        open={formulaOpen}
+        onCancel={() => setFormulaOpen(false)}
+        onOk={applyFormula}
+        okText="应用公式"
+        destroyOnHidden
+      >
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message="支持 + - * / 括号、SUM/COUNT/MIN/MAX/AVERAGE/ROUND，禁止脚本或函数调用；保存后由服务端校验并计算。"
+        />
+        <Input.TextArea
+          rows={3}
+          value={formulaText}
+          onChange={(e) => setFormulaText(e.target.value)}
+          placeholder="例如：=SUM(B2:B10) 或 =ROUND(C2*D2,2)"
+          style={{ fontFamily: 'monospace' }}
+        />
+        <div style={{ marginTop: 8, fontSize: 12, color: '#666' }}>
+          清空后保存可删除该单元格公式；公式单元格在表格中只读显示计算结果。
+        </div>
+      </Modal>
 
       <Modal
         title="保存冲突"
@@ -987,7 +1062,7 @@ export function DocumentEditorPage() {
         onCancel={() => { if (pdfUrl) URL.revokeObjectURL(pdfUrl); setPdfUrl(undefined); }}
         footer={null}
         width={900}
-        destroyOnClose
+        destroyOnHidden
       >
         {pdfUrl && <iframe className="pdf-frame" src={pdfUrl} title="PDF 预览" />}
       </Modal>
