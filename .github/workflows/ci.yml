@@ -237,8 +237,9 @@ jobs:
             | sudo tee /etc/apt/sources.list.d/pgdg.list
           sudo apt-get update
           sudo apt-get install -y postgresql-client-16
-          psql --version
-          pg_dump --version
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          /usr/lib/postgresql/16/bin/psql --version
+          /usr/lib/postgresql/16/bin/pg_dump --version
           pip install -r backend/requirements-dev.txt
       - name: 备份 → 独立库恢复 → 一致性校验 → 损坏备份拒绝
         run: |

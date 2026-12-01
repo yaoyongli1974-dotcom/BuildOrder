@@ -9,6 +9,13 @@ set -euo pipefail
 : "${PGPASSWORD:=postgres}"
 export PGHOST PGPORT PGUSER PGPASSWORD
 
+# 优先使用 PostgreSQL 16 客户端：PG18 的 pg_dump 会输出服务端不认识的
+# transaction_timeout 参数，导致恢复到 PG16 失败。
+PG_BIN="${PG_BIN:-/usr/lib/postgresql/16/bin}"
+if [ -x "${PG_BIN}/pg_dump" ]; then
+  export PATH="${PG_BIN}:${PATH}"
+fi
+
 SOURCE_DB="${SOURCE_DB:-zhuxu_test}"
 RESTORE_DB="${RESTORE_DB:-zhuxu_restore}"
 BAD_DB="${BAD_DB:-zhuxu_restore_bad}"
