@@ -245,12 +245,4 @@ jobs:
         run: |
           result='${{ toJSON(needs) }}'
           echo "$result"
-          echo "$result" | python3 -c '
-import json, sys
-needs = json.load(sys.stdin)
-failed = {k: v.get("result") for k, v in needs.items() if v.get("result") != "success"}
-if failed:
-    print("发布门禁未通过:", failed)
-    raise SystemExit(1)
-print("发布门禁全部通过:", ", ".join(sorted(needs)))
-'
+          echo "$result" | python3 -c "import json,sys; needs=json.load(sys.stdin); failed={k:v.get('result') for k,v in needs.items() if v.get('result')!='success'}; print('发布门禁未通过:', failed) if failed else print('发布门禁全部通过:', ', '.join(sorted(needs))); raise SystemExit(1 if failed else 0)"
