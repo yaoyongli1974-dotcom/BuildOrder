@@ -24,6 +24,11 @@ class Settings(BaseSettings):
     RATE_LIMIT_PER_MINUTE: int = 300
     CORS_ORIGINS: str = "*"
 
+    # 生产环境首次管理员初始化令牌；未配置时生产环境拒绝首个用户注册，防止公网抢占管理员。
+    BOOTSTRAP_ADMIN_TOKEN: str = ""
+    # 刷新令牌被重放时是否撤销该用户全部会话（默认开启）
+    REVOKE_SESSIONS_ON_REFRESH_REUSE: bool = True
+
 
 @lru_cache()
 def get_settings() -> Settings:
@@ -33,6 +38,8 @@ def get_settings() -> Settings:
             raise RuntimeError("生产环境必须配置安全的 SECRET_KEY")
         if s.CORS_ORIGINS.strip() == "*":
             raise RuntimeError("生产环境必须显式配置 CORS_ORIGINS（不允许 *）")
+        if s.BOOTSTRAP_ADMIN_TOKEN and len(s.BOOTSTRAP_ADMIN_TOKEN) < 16:
+            raise RuntimeError("生产环境 BOOTSTRAP_ADMIN_TOKEN 至少 16 个字符")
     return s
 
 

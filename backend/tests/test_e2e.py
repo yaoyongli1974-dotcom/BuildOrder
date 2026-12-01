@@ -92,11 +92,13 @@ def test_full_business_loop():
         cat = r.json()["id"]
 
         # 创建资料 + 自动填充
+        with SessionLocal() as s:
+            version_id = s.execute(
+                select(TemplateVersion.id).where(TemplateVersion.template_id == tid)
+            ).scalar()
         r = client.post(f"/api/v1/projects/{pid}/documents", json={
             "category_id": cat,
-            "template_version_id": SessionLocal().execute(
-                select(TemplateVersion.id).where(TemplateVersion.template_id == tid)
-            ).scalar(), "title": "施工技术交底记录-001", "code": "DOC-001",
+            "template_version_id": version_id, "title": "施工技术交底记录-001", "code": "DOC-001",
             "structure_node_id": unit,
         }, headers=auth(admin))
         assert r.status_code == 201, r.text
@@ -237,9 +239,10 @@ def test_full_business_loop():
         assert r.status_code == 200, r.text
         preview = r.json()
         assert preview["row_count"] >= 1
-        ver_id = SessionLocal().execute(
-            select(TemplateVersion.id).where(TemplateVersion.template_id == tid)
-        ).scalar()
+        with SessionLocal() as _s:
+            ver_id = _s.execute(
+                select(TemplateVersion.id).where(TemplateVersion.template_id == tid)
+            ).scalar()
         r = client.post("/api/v1/documents/import/xlsx",
                         data={"project_id": pid, "template_version_id": ver_id, "title": "导入资料",
                               "rows": "8", "cols": "4"},

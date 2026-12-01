@@ -1,4 +1,5 @@
 import hashlib
+import secrets
 from datetime import datetime, timedelta, timezone
 
 from fastapi import Request
@@ -7,6 +8,7 @@ from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.audit import record_audit
+from app.core.config import settings
 from app.core.errors import err
 from app.core.security import (
     create_access_token, create_refresh_token, decode_token,
@@ -20,15 +22,29 @@ def _token_hash(token: str) -> str:
     return hashlib.sha256(token.encode("utf-8")).hexdigest()
 
 
-def register(db: Session, data: RegisterIn, request: Request | None = None) -> User:
+def register(db: Session, data: RegisterIn, request: Request | None = None,
+             bootstrap_token: str | None = None) -> User:
     exists = db.execute(
         select(User).where((User.email == data.email) | (User.username == data.username))
     ).first()
     if exists:
         err(409, "USER_EXISTS", "用户名或邮箱已被注册")
-    # 首用户自动成为系统管理员，便于初始部署
+    # 首用户自动成为系统管理员，便于初始部署。
+    # 生产环境必须提供 BOOTSTRAP_ADMIN_TOKEN，避免公网部署时被他人抢先注册为管理员。
     count = db.execute(select(User).limit(2)).scalars().all()
-    role = "system_admin" if len(count) == 0 else "user"
+    is_first = len(count) == 0
+    if is_first:
+        required = settings.BOOTSTRAP_ADMIN_TOKEN
+        if settings.ENVIRONMENT == "production" and not required:
+            err(503, "BOOTSTRAP_DISABLED",
+                "生产环境未启用首次管理员注册；请配置 BOOTSTRAP_ADMIN_TOKEN 并使用 X-Bootstrap-Token 初始化")
+        if required and not bootstrap_token:
+            err(403, "BOOTSTRAP_TOKEN_REQUIRED", "首次管理员注册需要提供初始化令牌")
+        if required and not secrets.compare_digest(bootstrap_token or "", required):
+            record_audit(db, request, "auth.bootstrap_failed", "user", data.username,
+                         result="failure", summary={"username": data.username}, commit=True)
+            err(403, "BOOTSTRAP_TOKEN_INVALID", "初始化令牌不正确")
+    role = "system_admin" if is_first else "user"
     user = User(
         email=data.email, username=data.username, full_name=data.full_name,
         hashed_password=hash_password(data.password), role=role,
@@ -81,12 +97,29 @@ def refresh_tokens(db: Session, token: str) -> TokenOut:
         err(401, "INVALID_REFRESH_TOKEN", "刷新令牌无效或已过期")
     jti = payload.get("jti")
     row = db.get(RefreshToken, jti)
-    if not row or row.revoked_at or row.token_hash != _token_hash(token):
+    if not row or row.token_hash != _token_hash(token):
         err(401, "REFRESH_TOKEN_REVOKED", "刷新令牌已失效")
+    if row.revoked_at:
+        # 已轮换的旧令牌再次出现，视为重放：可选撤销该用户全部会话，阻止攻击者继续使用。
+        if settings.REVOKE_SESSIONS_ON_REFRESH_REUSE:
+            now = datetime.now(timezone.utc).replace(tzinfo=None)
+            rows = db.execute(
+                select(RefreshToken).where(
+                    RefreshToken.user_id == row.user_id,
+                    RefreshToken.revoked_at.is_(None),
+                )
+            ).scalars().all()
+            for item in rows:
+                item.revoked_at = now
+                db.add(item)
+        record_audit(db, None, "auth.refresh_reuse_detected", "user", row.user_id,
+                     result="failure", summary={"jti": jti}, commit=False)
+        db.commit()
+        err(401, "REFRESH_TOKEN_REUSE", "刷新令牌已被使用或撤销，请重新登录")
     if row.expires_at < datetime.now(timezone.utc).replace(tzinfo=None):
         err(401, "REFRESH_TOKEN_EXPIRED", "刷新令牌已过期")
     user = db.get(User, payload.get("sub"))
-    if not user or not user.is_active:
+    if not user or not user.is_active or row.user_id != user.id:
         err(401, "USER_INACTIVE", "用户不存在或已停用")
     # 轮换：撤销旧令牌
     row.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)

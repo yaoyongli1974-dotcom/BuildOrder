@@ -11,7 +11,7 @@ ROOT="$(cd "$HERE/.." && pwd)"
 BACKUP_ROOT="$ROOT/backups"
 
 if [ "${1:-}" = "--latest" ]; then
-    SOURCE="$(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
+    SOURCE="$(find "$BACKUP_ROOT" -mindepth 1 -maxdepth 1 -type d ! -name '.*' -printf '%T@ %p\n' | sort -nr | head -n 1 | cut -d' ' -f2-)"
     if [ -z "$SOURCE" ]; then
         echo "错误：backups/ 下没有可恢复的备份目录" >&2
         exit 1
@@ -49,6 +49,37 @@ fi
 if [ ! -s "$DB_SOURCE" ]; then
     echo "错误：数据库备份文件为空，拒绝恢复：$DB_SOURCE" >&2
     exit 1
+fi
+
+# 校验备份清单中的 SHA-256，拒绝被截断或篡改的备份。
+if [ -f "$SOURCE/manifest.txt" ]; then
+    python3 - "$SOURCE" <<'PY'
+import hashlib, sys
+from pathlib import Path
+root = Path(sys.argv[1])
+manifest = {}
+for line in (root / "manifest.txt").read_text(encoding="utf-8").splitlines():
+    if "=" in line and not line.startswith("#"):
+        key, value = line.split("=", 1)
+        manifest[key] = value
+for name_key, hash_key in (("database_file", "database_sha256"), ("uploads_file", "uploads_sha256")):
+    name = manifest.get(name_key)
+    expected = manifest.get(hash_key)
+    if not name or not expected:
+        continue
+    path = root / name
+    if not path.exists():
+        raise SystemExit(f"备份清单引用的文件不存在：{path}")
+    h = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            h.update(chunk)
+    if h.hexdigest() != expected:
+        raise SystemExit(f"备份文件校验失败（SHA-256 不匹配）：{path}")
+print("备份清单 SHA-256 校验通过")
+PY
+else
+    echo "警告：备份目录缺少 manifest.txt，无法校验完整性" >&2
 fi
 
 BACKUP_MODE="sqlite"

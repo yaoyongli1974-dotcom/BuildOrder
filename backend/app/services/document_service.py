@@ -164,6 +164,14 @@ def save_document(db: Session, user, doc: Document, payload: DocumentSaveIn,
                   request=None) -> tuple[Document, bool]:
     project = db.get(Project, doc.project_id)
     check_project_writable(project, user)
+    # PostgreSQL 行锁：并发保存串行化，避免两个请求同时通过版本检查造成丢失更新。
+    locked = db.execute(
+        select(Document).where(Document.id == doc.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one_or_none()
+    if locked is not None:
+        doc = locked
     if payload.version != doc.version:
         # 冲突不静默覆盖：返回服务端最新版本与数据供前端处理
         dd = db.execute(select(DocumentData).where(DocumentData.document_id == doc.id)).scalar_one_or_none()

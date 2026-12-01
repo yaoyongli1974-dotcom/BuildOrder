@@ -1,4 +1,4 @@
-from fastapi import APIRouter, Depends, Request
+from fastapi import APIRouter, Depends, Header, Request
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
@@ -11,8 +11,9 @@ router = APIRouter(prefix="/auth", tags=["认证"])
 
 
 @router.post("/register", response_model=UserOut, status_code=201, summary="用户注册")
-def register(payload: RegisterIn, request: Request, db: Session = Depends(get_db)):
-    return auth_service.register(db, payload, request)
+def register(payload: RegisterIn, request: Request, db: Session = Depends(get_db),
+             bootstrap_token: str | None = Header(default=None, alias="X-Bootstrap-Token")):
+    return auth_service.register(db, payload, request, bootstrap_token)
 
 
 @router.post("/login", response_model=TokenOut, summary="登录获取令牌")

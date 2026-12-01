@@ -37,11 +37,20 @@ async def upload_attachment(document_id: str, file: UploadFile = File(...), requ
     suffix = Path(file.filename or "").suffix.lower()
     if suffix not in ALLOWED:
         err(400, "UNSUPPORTED_FILE_TYPE", "不支持的文件类型，允许 PDF/图片/Excel/Word")
-    content = await file.read()
+    # 分块读取并限制大小，避免先整体载入内存造成资源耗尽
+    chunks: list[bytes] = []
+    total = 0
+    while True:
+        chunk = await file.read(1024 * 1024)
+        if not chunk:
+            break
+        total += len(chunk)
+        if total > settings.MAX_UPLOAD_SIZE:
+            err(413, "FILE_TOO_LARGE", "文件大小超过限制")
+        chunks.append(chunk)
+    content = b"".join(chunks)
     if not content:
         err(400, "EMPTY_FILE", "文件为空")
-    if len(content) > settings.MAX_UPLOAD_SIZE:
-        err(413, "FILE_TOO_LARGE", "文件大小超过限制")
     rel, checksum = storage.save(content, file.filename or "attachment", f"attachments/{doc.project_id[:8]}")
     att = Attachment(
         project_id=doc.project_id, document_id=doc.id,

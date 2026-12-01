@@ -65,9 +65,10 @@ def test_pdf_multipage_repeat_header_and_wrapping():
         r = c.post(f"{BASE}/templates", json=payload, headers=auth(token))
         assert r.status_code == 201, r.text
         tid = r.json()["id"]
-        ver_id = SessionLocal().execute(
-            select(TemplateVersion.id).where(TemplateVersion.template_id == tid)
-        ).scalar()
+        with SessionLocal() as _s:
+            ver_id = _s.execute(
+                select(TemplateVersion.id).where(TemplateVersion.template_id == tid)
+            ).scalar()
 
         pid = c.post(f"{BASE}/projects", json={
             "name": "多页 PDF 验证工程", "code": "PDF-PRJ-01",
