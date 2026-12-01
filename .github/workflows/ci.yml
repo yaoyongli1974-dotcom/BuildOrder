@@ -152,6 +152,17 @@ jobs:
           docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest \
             detect -s /repo --no-banner --redact -v
 
+  backup-restore-sqlite:
+    name: 备份恢复演练（真实 SQLite 恢复）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: SQLite 备份 → 破坏 → 恢复 → 完整性校验
+        run: bash scripts/drill_sqlite_restore.sh
+
   docker-compose:
     name: Docker Compose 生产部署冒烟
     runs-on: ubuntu-latest
@@ -240,7 +251,7 @@ jobs:
   release-gate:
     name: release-gate
     if: always()
-    needs: [backend-sqlite, backend-postgres, migration-sqlite, templates, frontend, security, docker-compose]
+    needs: [backend-sqlite, backend-postgres, migration-sqlite, templates, frontend, security, backup-restore-sqlite, docker-compose]
     runs-on: ubuntu-latest
     steps:
       - name: 所有关键门禁必须成功

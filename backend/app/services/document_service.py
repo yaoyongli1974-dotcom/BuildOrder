@@ -19,7 +19,11 @@ from app.schemas.document import (
 from app.services.formula_service import (
     evaluate_formulas, normalize_formulas, validate_formulas,
 )
+from app.services.formula_graph import (
+    canonical_json, changed_cell_refs, evaluate_formulas_incremental, formula_context,
+)
 from app.services.permission import check_project_writable
+from app.services import organization_service
 from app.services.rule_service import validate_document_data
 from app.services.table_layout_service import rc_to_ref, ref_to_rc, resolve_and_validate, resolve_layout
 from app.services.template_service import PUBLISHED_STATES
@@ -113,6 +117,40 @@ def compute_formula_state(ver: TemplateVersion, data: dict, cells: dict,
     return formulas, results, errors
 
 
+def compute_formula_state_incremental(
+    ver: TemplateVersion,
+    data: dict,
+    cells: dict,
+    layout: dict,
+    *,
+    previous_results: dict | None = None,
+    previous_errors: dict | None = None,
+    previous_context: str = "",
+    dirty_refs: set[str] | None = None,
+    force_full: bool = False,
+) -> tuple[dict, dict, dict, dict]:
+    """v1.3 增量计算入口；上下文不一致时自动退化为全量。"""
+    formulas, formula_errors = resolve_formulas(ver, data)
+    if formula_errors:
+        error = {"__formula__": {"code": "FORMULA_INVALID", "message": formula_errors[0]}}
+        return formulas, {}, error, {
+            "mode": "full", "context": "", "engine": "1.3.0",
+            "affected": 0, "computed": 0, "reused": 0, "changed_cells": 0,
+        }
+    rules_context = canonical_json(ver.validation_rules or {})
+    results, errors, stats = evaluate_formulas_incremental(
+        cells or {}, formulas, layout["rows"], layout["cols"],
+        previous_results=previous_results,
+        previous_errors=previous_errors,
+        previous_context=previous_context,
+        template_version_id=ver.id,
+        rules_context=rules_context,
+        dirty_refs=dirty_refs,
+        force_full=force_full,
+    )
+    return formulas, results, errors, stats
+
+
 def _initial_data(ver: TemplateVersion, computed: dict) -> dict:
     data = dict(computed)
     for f in ver.field_schema.get("fields", []) or []:
@@ -147,6 +185,7 @@ def create_document(db: Session, user, project: Project, data: DocumentCreate,
         node = db.get(StructureNode, data.structure_node_id)
         if not node or node.project_id != project.id:
             err(400, "INVALID_STRUCTURE_NODE", "结构节点不属于该项目")
+    organization_service.check_quota(db, project.organization_id, "documents")
     computed = compute_autofill(project, node, ver)
     doc = Document(
         project_id=project.id, category_id=data.category_id,
@@ -159,10 +198,15 @@ def create_document(db: Session, user, project: Project, data: DocumentCreate,
     db.flush()
     initial_data = _initial_data(ver, computed)
     formulas, formula_results, formula_errors = compute_formula_state(ver, initial_data, {})
+    lay = resolve_layout(ver.table_layout, initial_data)
+    from app.services.formula_graph import canonical_json as _canonical
+    context = formula_context(ver.id, formulas, lay["rows"], lay["cols"],
+                              _canonical(ver.validation_rules or {}))
     dd = DocumentData(
         document_id=doc.id, data=initial_data,
         cells={}, computed=computed, formula_results=formula_results,
-        formula_errors=formula_errors,
+        formula_errors=formula_errors, formula_context=context,
+        formula_cache={"mode": "full", "context": context, "engine": "1.3.0"},
     )
     db.add(dd)
     db.add(DocumentVersion(
@@ -171,6 +215,9 @@ def create_document(db: Session, user, project: Project, data: DocumentCreate,
         template_version_id=ver.id, reason="创建资料", change_summary="初始版本",
         created_by=user.id,
     ))
+    organization_service.record_usage(
+        db, "document.create", 1, project.organization_id, project.id,
+        {"template_id": ver.template_id})
     record_audit(db, request, "document.create", "document", doc.id, project.id,
                  {"title": doc.title, "template_version": ver.version})
     db.commit()
@@ -237,20 +284,30 @@ def save_document(db: Session, user, doc: Document, payload: DocumentSaveIn,
     merged = dict(payload.data)
     for name, value in computed.items():
         merged[name] = value  # 自动填充字段以服务端项目信息为准
-    _, formula_results, formula_runtime_errors = compute_formula_state(
-        ver, merged, payload.cells, layout)
+    dd = db.execute(select(DocumentData).where(DocumentData.document_id == doc.id)).scalar_one_or_none()
+    if not dd:
+        dd = DocumentData(document_id=doc.id)
+        db.add(dd)
+    dirty_refs = changed_cell_refs(dd.cells, payload.cells)
+    formulas_changed = resolve_formulas(ver, merged)[0] != resolve_formulas(ver, dd.data or {})[0]
+    _, formula_results, formula_runtime_errors, formula_stats = compute_formula_state_incremental(
+        ver, merged, payload.cells, layout,
+        previous_results=dd.formula_results or None,
+        previous_errors=dd.formula_errors if dd.formula_errors is not None else {},
+        previous_context=dd.formula_context or "",
+        dirty_refs=dirty_refs,
+        force_full=formulas_changed,
+    )
     if payload.status == "completed":
         check = validate_document_data(ver, merged, payload.cells,
                                        formula_results, formula_runtime_errors)
         if not check.valid:
             err(422, "VALIDATION_FAILED", "资料校验未通过，不能标记完成",
                 [i.model_dump() for i in check.issues])
-    dd = db.execute(select(DocumentData).where(DocumentData.document_id == doc.id)).scalar_one_or_none()
-    if not dd:
-        dd = DocumentData(document_id=doc.id)
-        db.add(dd)
     dd.data, dd.cells, dd.computed = merged, payload.cells, computed
     dd.formula_results, dd.formula_errors = formula_results, formula_runtime_errors
+    dd.formula_context = formula_stats.get("context", "")
+    dd.formula_cache = formula_stats
     doc.version += 1
     doc.updated_by = user.id
     if payload.status:

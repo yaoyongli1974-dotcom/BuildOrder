@@ -25,6 +25,9 @@ const VersionHistoryPage = lazy(() => import('./pages/VersionHistory').then((m) 
 const AttachmentPage = lazy(() => import('./pages/AttachmentManage').then((m) => ({ default: m.AttachmentPage })));
 const SettingsPage = lazy(() => import('./pages/Settings').then((m) => ({ default: m.SettingsPage })));
 const MigrationPage = lazy(() => import('./pages/TemplateMigration').then((m) => ({ default: m.TemplateMigrationPage })));
+const MigrationJobsPage = lazy(() => import('./pages/MigrationJobs').then((m) => ({ default: m.MigrationJobsPage })));
+const ReviewTasksPage = lazy(() => import('./pages/ReviewTasks').then((m) => ({ default: m.ReviewTasksPage })));
+const OrganizationsPage = lazy(() => import('./pages/Organizations').then((m) => ({ default: m.OrganizationsPage })));
 
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
@@ -73,6 +76,9 @@ export function AppRoutes() {
           <Route path="documents/:id/versions" element={<VersionHistoryPage />} />
           <Route path="documents/:id/attachments" element={<AttachmentPage />} />
           <Route path="documents/:id/migrate" element={<MigrationPage />} />
+          <Route path="projects/:id/migration-jobs" element={<MigrationJobsPage />} />
+          <Route path="reviews" element={<ReviewTasksPage />} />
+          <Route path="organizations" element={<OrganizationsPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>
       </Route>

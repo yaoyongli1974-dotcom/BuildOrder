@@ -1,5 +1,5 @@
 import { request } from './client';
-import type { Page, TemplateMeta, TemplateVersion } from '../types/api';
+import type { Page, TemplateMeta, TemplateReview, TemplateVersion } from '../types/api';
 
 export interface TemplateQuery {
   search?: string;
@@ -100,8 +100,43 @@ export const templatesApi = {
       body: { status, reason, version_id: versionId },
     }),
 
-  publish: (id: string, versionId: string) =>
-    request<TemplateVersion>(`/templates/${id}/publish?version_id=${encodeURIComponent(versionId)}`, {
+  publish: (id: string, versionId: string, force = false, reason = '') =>
+    request<TemplateVersion>(
+      `/templates/${id}/publish?version_id=${encodeURIComponent(versionId)}&force=${force ? 'true' : 'false'}&reason=${encodeURIComponent(reason)}`,
+      { method: 'POST' },
+    ),
+
+  reviews: (id: string) => request<TemplateReview[]>(`/templates/${id}/reviews`),
+
+  submitReview: (id: string, payload: {
+    version_id: string;
+    reviewer_ids: string[];
+    mode: 'single' | 'parallel' | 'sequential';
+    required_approvals: number;
+    due_hours?: number;
+  }) => request<TemplateReview>(`/templates/${id}/reviews`, { method: 'POST', body: payload }),
+};
+
+export const reviewsApi = {
+  tasks: (scope: 'pending' | 'done' = 'pending') =>
+    request<import('../types/api').ReviewTask[]>(`/reviews/tasks?scope=${scope}`),
+
+  get: (id: string) => request<TemplateReview>(`/reviews/${id}`),
+
+  decide: (id: string, action: 'approve' | 'return' | 'reject', comment: string, force = false) =>
+    request<TemplateReview>(`/reviews/${id}/decision`, {
       method: 'POST',
+      body: { action, comment, force },
     }),
+
+  withdraw: (id: string, reason = '') =>
+    request<TemplateReview>(`/reviews/${id}/withdraw`, { method: 'POST', body: { reason } }),
+
+  cancel: (id: string, reason = '') =>
+    request<TemplateReview>(`/reviews/${id}/cancel`, { method: 'POST', body: { reason } }),
+
+  users: (search = '') =>
+    request<Array<{ id: string; username: string; full_name: string }>>(
+      `/auth/users?search=${encodeURIComponent(search)}`,
+    ),
 };

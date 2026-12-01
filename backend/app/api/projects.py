@@ -16,6 +16,7 @@ from app.schemas.project import (
     MemberIn, MemberOut, MemberUpdate, ProjectCreate, ProjectOut, ProjectUpdate,
 )
 from app.services.permission import check_project_access, get_project_or_404, membership_role
+from app.services import organization_service
 
 router = APIRouter(prefix="/projects", tags=["工程项目"])
 
@@ -52,6 +53,10 @@ def create_project(payload: ProjectCreate, request: Request,
     if db.execute(select(Project).where(Project.code == payload.code)).scalar_one_or_none():
         err(409, "PROJECT_CODE_EXISTS", "工程编号已存在")
     data = payload.model_dump()
+    organization_id = data.get("organization_id")
+    if organization_id:
+        organization_service.check_org_access(db, user, organization_id, "admin")
+        organization_service.check_quota(db, organization_id, "projects")
     basic = dict(data.pop("basic_info", {}) or {})
     basic.setdefault("name", payload.name)
     basic.setdefault("code", payload.code)
@@ -59,8 +64,10 @@ def create_project(payload: ProjectCreate, request: Request,
     db.add(p)
     db.flush()
     db.add(ProjectMember(project_id=p.id, user_id=user.id, role="owner", added_by=user.id))
+    if organization_id:
+        organization_service.record_usage(db, "project.create", 1, organization_id, p.id)
     record_audit(db, request, "project.create", "project", p.id, p.id,
-                 {"name": p.name, "code": p.code})
+                 {"name": p.name, "code": p.code, "organization_id": organization_id})
     db.commit()
     db.refresh(p)
     return _project_out(p)
@@ -143,7 +150,8 @@ def list_members(project_id: str, db: Session = Depends(get_db), user=Depends(ge
         .where(ProjectMember.project_id == project_id)
     ).all()
     return [MemberOut(id=m.id, project_id=m.project_id, user_id=m.user_id, role=m.role,
-                      username=u, full_name=f, email=e) for m, u, f, e in rows]
+                      permissions=m.permissions or {}, username=u, full_name=f, email=e)
+            for m, u, f, e in rows]
 
 
 @router.post("/{project_id}/members", response_model=MemberOut, status_code=201, summary="添加项目成员")
@@ -164,7 +172,8 @@ def add_member(project_id: str, payload: MemberIn, request: Request,
     db.commit()
     db.refresh(m)
     return MemberOut(id=m.id, project_id=m.project_id, user_id=m.user_id, role=m.role,
-                     username=target.username, full_name=target.full_name, email=target.email)
+                     permissions=m.permissions or {}, username=target.username,
+                     full_name=target.full_name, email=target.email)
 
 
 @router.patch("/{project_id}/members/{member_id}", response_model=MemberOut, summary="修改成员角色")
@@ -180,13 +189,16 @@ def update_member(project_id: str, member_id: str, payload: MemberUpdate, reques
         if owners <= 1:
             err(409, "LAST_OWNER", "项目必须至少保留一名负责人")
     m.role = payload.role
+    if payload.permissions is not None:
+        m.permissions = payload.permissions
     db.add(m)
     record_audit(db, request, "project.member_role", "project_member", m.id, project_id,
                  {"role": payload.role})
     db.commit()
     target = db.get(User, m.user_id)
     return MemberOut(id=m.id, project_id=m.project_id, user_id=m.user_id, role=m.role,
-                     username=target.username, full_name=target.full_name, email=target.email)
+                     permissions=m.permissions or {}, username=target.username,
+                     full_name=target.full_name, email=target.email)
 
 
 @router.delete("/{project_id}/members/{member_id}", response_model=MessageOut, summary="移除项目成员")

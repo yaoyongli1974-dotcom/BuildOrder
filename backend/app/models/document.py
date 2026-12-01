@@ -52,6 +52,9 @@ class DocumentData(UUIDPkMixin, TimestampMixin, Base):
     computed: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)  # 自动填充结果
     formula_results: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
     formula_errors: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    # v1.3 增量计算缓存：必须与 formula_context 绑定，跨版本/跨公式禁止复用。
+    formula_cache: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    formula_context: Mapped[str] = mapped_column(String(64), nullable=False, default="")
 
 
 class DocumentVersion(UUIDPkMixin, TimestampMixin, Base):

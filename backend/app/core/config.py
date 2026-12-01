@@ -21,6 +21,21 @@ class Settings(BaseSettings):
     MAX_IMPORT_ROWS: int = 5000
     MAX_IMPORT_COLS: int = 200
 
+    # 文件存储后端：local（默认，兼容 v1.2）| s3（S3/兼容对象存储，需 boto3）
+    STORAGE_BACKEND: str = "local"
+    S3_ENDPOINT: str = ""
+    S3_BUCKET: str = ""
+    S3_ACCESS_KEY: str = ""
+    S3_SECRET_KEY: str = ""
+    S3_REGION: str = ""
+
+    # 可观测性
+    METRICS_TOKEN: str = ""
+    ALERT_WEBHOOK_URL: str = ""
+    LOG_FORMAT: str = "text"  # text | json
+    SLOW_REQUEST_MS: int = 1000
+    JOB_STALE_MINUTES: int = 30
+
     RATE_LIMIT_PER_MINUTE: int = 300
     CORS_ORIGINS: str = "*"
 

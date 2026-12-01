@@ -13,6 +13,7 @@ const { Text } = Typography;
 const ROLE_OPTIONS = [
   { value: 'owner', label: '负责人（可管理项目、成员和归档）' },
   { value: 'editor', label: '编辑者（可创建和编辑资料）' },
+  { value: 'reviewer', label: '审核者（可查看与审核资料）' },
   { value: 'viewer', label: '只读（仅查看项目与资料）' },
 ];
 
@@ -60,7 +61,7 @@ export function MembersPage() {
         showIcon
         style={{ marginBottom: 16 }}
         message="权限说明"
-        description="负责人：可编辑项目、管理成员、归档与删除；编辑者：可创建和编辑资料；只读：仅查看项目与资料内容。"
+        description="负责人：可编辑项目、管理成员、归档与删除；编辑者：可创建和编辑资料；审核者：可查看与审核；只读：仅查看与导出。服务端统一校验，导出权限可在成员权限中单独撤销。"
       />
       {isLoading ? (
         <LoadingState />

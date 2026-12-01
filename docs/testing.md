@@ -117,3 +117,32 @@ Docker 冒烟使用 `scripts/ci_smoke.py`（bootstrap/seed/verify）与 `scripts
 - 创建资料 404 `TEMPLATE_VERSION_UNAVAILABLE`：模板版本未发布（`publish=true`）；
 - 导出/上传失败：检查 `UPLOAD_DIR` 权限与磁盘空间；
 - PostgreSQL 连接失败：检查 `DATABASE_URL`、容器健康状态与 `pg_isready`。
+
+## v1.3 新增验证
+
+### 后端
+
+- `test_formula_incremental.py`：依赖图、拓扑、区域引用、随机差分 Oracle、错误传播/恢复、上下文失效、循环；
+- `test_v13_incremental_api.py`：真实保存链路 full/incremental、结果一致性、公式覆盖、历史快照、恢复；
+- `test_v13_review.py`：并行/顺序会签、退回/拒绝、自审限制、内容冻结、越权、审计；
+- `test_v13_migration_jobs.py`：只读评估、幂等、成功/冲突隔离、取消/重试/恢复、跨工程越权；
+- `test_v13_organizations.py`：组织/邀请/跨组织隔离/配额/细粒度导出权限；
+- `test_v13_storage_ops.py`：内容魔数、缺失/孤儿/大小/Hash、安全删除、健康/指标/告警。
+
+本机结果：`58 passed, 2 skipped`（SQLite；PG 并发用例标注跳过）。
+
+### 前端
+
+- `sheet-virtualization.test.tsx`：渲染窗口、滚动切换、跨窗口合并、懒编辑、TSV 粘贴/复制；
+- `review-tasks.test.tsx`：审核待办/空状态；
+- 原有表格、编辑器、迁移、权限页面测试保持通过。
+
+本机结果：`84 passed`。
+
+### 真实浏览器性能
+
+使用 Playwright Chromium 对 500×100、1000×100、5000×50 资料测量 DOM、Heap、滚动 FPS、输入/粘贴/保存延迟，详见 `docs/v1.3-performance-report.md`。
+
+### 备份恢复
+
+`bash scripts/drill_sqlite_restore.sh` 真实执行备份、篡改、恢复、SQLite integrity_check 与附件校验，输出 `SQLITE_RESTORE_DRILL=PASS`。PostgreSQL 恢复演练需验收环境执行。

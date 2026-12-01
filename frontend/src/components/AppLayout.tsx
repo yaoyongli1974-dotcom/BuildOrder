@@ -33,6 +33,8 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'dashboard', icon: <AppstoreOutlined />, label: '工作台', path: '/' },
   { key: 'projects', icon: <DatabaseOutlined />, label: '工程项目', path: '/projects' },
   { key: 'templates', icon: <BookOutlined />, label: '资料模板', path: '/templates' },
+  { key: 'reviews', icon: <AuditOutlined />, label: '审核待办', path: '/reviews' },
+  { key: 'organizations', icon: <TeamOutlined />, label: '企业组织', path: '/organizations' },
   { key: 'settings', icon: <SettingOutlined />, label: '用户设置', path: '/settings' },
 ];
 
@@ -40,6 +42,7 @@ export const PROJECT_NAV_ITEMS: NavItem[] = [
   { key: 'detail', icon: <FileTextOutlined />, label: '项目概览', path: '' },
   { key: 'structure', icon: <AppstoreOutlined />, label: '工程结构', path: '/structure' },
   { key: 'categories', icon: <FileTextOutlined />, label: '资料目录', path: '/categories' },
+  { key: 'migration-jobs', icon: <DatabaseOutlined />, label: '批量迁移', path: '/migration-jobs' },
   { key: 'members', icon: <TeamOutlined />, label: '成员权限', path: '/members' },
   { key: 'audit', icon: <AuditOutlined />, label: '操作审计', path: '/audit' },
 ];
@@ -59,6 +62,8 @@ export function AppLayout() {
     }
     if (location.pathname.startsWith('/projects')) return 'projects';
     if (location.pathname.startsWith('/templates')) return 'templates';
+    if (location.pathname.startsWith('/reviews')) return 'reviews';
+    if (location.pathname.startsWith('/organizations')) return 'organizations';
     if (location.pathname.startsWith('/settings')) return 'settings';
     if (location.pathname.startsWith('/documents')) return 'projects';
     return 'dashboard';
@@ -135,7 +140,7 @@ export function AppLayout() {
         />
         {!collapsed && (
           <div className="sider-footer">
-            <Text type="secondary">v1.2 · 资料全过程管理</Text>
+            <Text type="secondary">v1.3 · 资料全过程管理</Text>
           </div>
         )}
       </Sider>

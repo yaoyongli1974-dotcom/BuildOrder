@@ -101,7 +101,7 @@ def template_meta(db: Session = Depends(get_db), user=Depends(get_current_user))
 @router.get("/{template_id}", summary="模板详情（含版本）")
 def get_template(template_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
     t = db.get(Template, template_id)
-    if not t or not template_service.can_view_template(t, user):
+    if not t or not template_service.can_view_template(t, user, db):
         err(404, "TEMPLATE_NOT_FOUND", "模板不存在")
     versions = db.execute(select(TemplateVersion).where(TemplateVersion.template_id == t.id)
                           .order_by(TemplateVersion.version.desc())).scalars().all()
@@ -109,13 +109,17 @@ def get_template(template_id: str, db: Session = Depends(get_db), user=Depends(g
             "versions": [TemplateVersionOut.model_validate(v) for v in versions]}
 
 
-@router.post("", response_model=TemplateOut, status_code=201, summary="创建模板（管理员）")
+@router.post("", response_model=TemplateOut, status_code=201, summary="创建模板（管理员公开模板 / 作者私有模板）")
 def create_template(payload: TemplateCreate, request: Request, db: Session = Depends(get_db),
-                    admin=Depends(require_system_admin)):
-    tpl, _ = template_service.create_template(db, payload, admin.id)
+                    user=Depends(get_current_user)):
+    if user.role != "system_admin":
+        # 普通作者只能创建私有草稿；公开模板与直接发布保留给系统管理员。
+        if payload.visibility != "private" or payload.publish:
+            err(403, "ADMIN_REQUIRED", "普通作者只能创建私有草稿模板")
+    tpl, _ = template_service.create_template(db, payload, user.id)
     record_audit(db, request, "template.create", "template", tpl.id,
                  summary={"code": tpl.template_code, "name": tpl.template_name,
-                          "status": tpl.status})
+                          "status": tpl.status, "author": user.id})
     db.commit()
     return TemplateOut.model_validate(tpl)
 
@@ -132,36 +136,45 @@ def validate_template(payload: TemplateCreate, db: Session = Depends(get_db),
 def validate_template_data(template_id: str, payload: VersionCreate,
                            db: Session = Depends(get_db), user=Depends(get_current_user)):
     tpl = db.get(Template, template_id)
-    if not tpl or not template_service.can_view_template(tpl, user):
+    if not tpl or not template_service.can_view_template(tpl, user, db):
         err(404, "TEMPLATE_NOT_FOUND", "模板不存在")
     return template_service.validate_template(payload.field_schema, payload.table_layout,
                                               payload.validation_rules, payload.print_config,
                                               payload.formulas)
 
 
-@router.post("/{template_id}/versions", response_model=TemplateVersionOut, status_code=201, summary="发布模板新版本")
+@router.post("/{template_id}/versions", response_model=TemplateVersionOut, status_code=201, summary="创建模板新版本")
 def create_version(template_id: str, payload: VersionCreate, request: Request,
-                   db: Session = Depends(get_db), admin=Depends(require_system_admin)):
+                   db: Session = Depends(get_db), user=Depends(get_current_user)):
     tpl = db.get(Template, template_id)
-    if not tpl:
+    if not tpl or not template_service.can_view_template(tpl, user, db):
         err(404, "TEMPLATE_NOT_FOUND", "模板不存在")
-    ver = template_service.create_version(db, tpl, payload, admin.id)
+    ver = template_service.create_version(db, tpl, payload, user.id, user)
     record_audit(db, request, "template.version_create", "template", tpl.id,
-                 summary={"version": ver.version, "summary": payload.change_summary})
+                 summary={"version": ver.version, "summary": payload.change_summary,
+                          "published": ver.status in template_service.PUBLISHED_STATES})
     db.commit()
     return TemplateVersionOut.model_validate(ver)
 
 
-@router.post("/{template_id}/publish", response_model=TemplateVersionOut, summary="发布指定版本")
+@router.post("/{template_id}/publish", response_model=TemplateVersionOut, summary="发布指定版本（需审批或管理员授权）")
 def publish_version(template_id: str, version_id: str, request: Request,
-                    db: Session = Depends(get_db), admin=Depends(require_system_admin)):
+                    force: bool = False, reason: str = "",
+                    db: Session = Depends(get_db), user=Depends(get_current_user)):
     tpl = db.get(Template, template_id)
     ver = db.get(TemplateVersion, version_id)
     if not tpl or not ver or ver.template_id != tpl.id:
         err(404, "VERSION_NOT_FOUND", "模板版本不存在")
-    ver = template_service.publish_version(db, tpl, ver)
+    if not template_service.can_view_template(tpl, user, db):
+        err(403, "TEMPLATE_FORBIDDEN", "无权发布该模板")
+    if not force and user.role != "system_admin" and tpl.created_by != user.id:
+        err(403, "TEMPLATE_FORBIDDEN", "仅模板作者或系统管理员可发布")
+    if force and not reason.strip():
+        err(422, "FORCE_REASON_REQUIRED", "强制发布必须填写原因")
+    ver = template_service.publish_version(db, tpl, ver, user, force=force, reason=reason)
     record_audit(db, request, "template.publish", "template", tpl.id,
-                 summary={"version": ver.version})
+                 summary={"version": ver.version, "force": force, "reason": reason,
+                          "review_id": tpl.approved_review_id})
     db.commit()
     return TemplateVersionOut.model_validate(ver)
 
@@ -183,7 +196,7 @@ def change_status(template_id: str, payload: TemplateStatusIn, request: Request,
 @router.get("/{template_id}/versions", response_model=list[TemplateVersionOut], summary="模板版本列表")
 def list_versions(template_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
     t = db.get(Template, template_id)
-    if not t or not template_service.can_view_template(t, user):
+    if not t or not template_service.can_view_template(t, user, db):
         err(404, "TEMPLATE_NOT_FOUND", "模板不存在")
     rows = db.execute(select(TemplateVersion).where(TemplateVersion.template_id == template_id)
                       .order_by(TemplateVersion.version.desc())).scalars().all()

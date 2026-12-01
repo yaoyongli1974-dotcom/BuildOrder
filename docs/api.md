@@ -185,3 +185,59 @@
 4. `GET /templates` 取得已发布模板版本 id → `POST /projects/{id}/documents`；
 5. `POST /documents/{id}/validate` → `POST /documents/{id}/save` → `POST /documents/{id}/export/pdf`；
 6. `GET /projects/{id}/audit-logs` 核查操作记录。
+
+## v1.3 审核会签 `/api/v1`
+
+| 方法 | 路径 | 说明 | 权限 |
+| --- | --- | --- | --- |
+| POST | `/templates/{template_id}/reviews` | 提交审核 `{version_id,reviewer_ids,mode,required_approvals,due_hours?}` | 模板作者/管理员 |
+| GET | `/templates/{template_id}/reviews` | 审核历史（步骤、意见、快照 hash） | 模板可见/审核参与人 |
+| GET | `/reviews/tasks?scope=pending|done` | 我的待办/已办 | 登录 |
+| GET | `/reviews/{review_id}` | 审核详情 | 审核参与人/管理员 |
+| POST | `/reviews/{review_id}/decision` | `{action:approve|return|reject,comment,force?}` | 当前审核人；强制自审仅管理员 |
+| POST | `/reviews/{review_id}/withdraw` | 撤回 `{reason?}` | 提交人/管理员 |
+| POST | `/reviews/{review_id}/cancel` | 取消审批 `{reason?}` | 管理员 |
+| POST | `/reviews/expire-overdue` | 扫描并退回超时审核 | 管理员 |
+| POST | `/templates/{template_id}/publish?version_id=&force=&reason=` | 发布；无批准返回 409 `REVIEW_REQUIRED` | 作者/管理员；force 仅管理员且必须原因 |
+
+## v1.3 批量迁移 `/api/v1`
+
+| 方法 | 路径 | 说明 | 权限 |
+| --- | --- | --- | --- |
+| POST | `/projects/{project_id}/migrations/assess` | 只读评估 `{target_template_version_id,document_ids?,mapping?}` | 项目 `editor` |
+| POST | `/projects/{project_id}/migration-jobs` | 创建任务 `{...,idempotency_key?,auto_start?}` | 项目 `editor` |
+| GET | `/projects/{project_id}/migration-jobs` | 任务列表 | 项目成员 |
+| GET | `/migration-jobs/{job_id}` | 任务详情 + 逐资料结果（分页） | 项目成员 |
+| POST | `/migration-jobs/{job_id}/run` | 同步执行/恢复；`background=true` 后台 | 项目 `editor` |
+| POST | `/migration-jobs/{job_id}/retry` | 重置失败/冲突/取消项 | 项目 `editor` |
+| POST | `/migration-jobs/{job_id}/cancel` | 取消任务 | 项目 `editor` |
+
+## v1.3 组织、配额与存储 `/api/v1`
+
+| 方法 | 路径 | 说明 | 权限 |
+| --- | --- | --- | --- |
+| POST | `/organizations` | 创建企业 | 系统管理员 |
+| GET | `/organizations` | 我所属组织 | 登录 |
+| GET/POST | `/organizations/{id}/members` | 成员列表/添加或邀请 | 组织 `admin` |
+| PATCH | `/organizations/{id}/members/{member_id}` | 角色/状态 | 组织 `admin` |
+| POST | `/organizations/invitations/accept` | 接受邀请 `{token}` | 被邀请用户 |
+| GET/PUT | `/organizations/{id}/quota` | 查看/配置配额 | 组织管理员 |
+| GET | `/organizations/{id}/usage` | 用量明细 | 组织成员 |
+| GET | `/organizations/{id}/usage/snapshot` | 用量汇总 | 组织成员 |
+| POST | `/storage/integrity/check?project_id=` | 文件完整性巡检 | 项目 `editor`/管理员 |
+| GET | `/storage/integrity/reports` | 报告列表 | 项目成员/管理员 |
+| GET | `/storage/integrity/reports/{id}` | 报告详情 | 项目成员/管理员 |
+| POST | `/storage/integrity/reports/{id}/delete-orphans` | 删除报告确认的孤儿 | 项目 `editor`/管理员 |
+| POST | `/storage/integrity/reports/{id}/repair-missing` | 标记缺失附件 | 项目 `editor`/管理员 |
+
+## v1.3 运维 `/`
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/health/live` | Liveness |
+| GET | `/health/ready` | Readiness（DB + 存储） |
+| GET | `/health/deps` | 依赖健康（不泄漏配置） |
+| GET | `/metrics` | Prometheus 指标；生产需 `X-Metrics-Token` |
+| GET | `/api/v1/ops/alerts` | 告警评估（管理员） |
+| GET | `/api/v1/ops/metrics` | 指标 JSON 快照（管理员） |
+| POST | `/api/v1/ops/jobs/recover` | 接管陈旧迁移任务（管理员） |

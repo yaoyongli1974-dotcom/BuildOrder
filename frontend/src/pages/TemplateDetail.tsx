@@ -11,6 +11,7 @@ import { categoriesApi, documentsApi } from '../api/documents';
 import { getErrorMessage } from '../api/client';
 import { useAuthStore } from '../store/auth';
 import { ErrorState, LoadingState, PageHeader, StatusTag } from '../components';
+import { TemplateReviewPanel } from '../components/TemplateReviewPanel';
 import { categoryOptions, formatDate } from '../utils/format';
 import type { TemplateVersion } from '../types/api';
 
@@ -20,7 +21,8 @@ export function TemplateDetailPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
   const queryClient = useQueryClient();
-  const isAdmin = useAuthStore((s) => s.user?.role === 'system_admin');
+  const currentUser = useAuthStore((s) => s.user);
+  const isAdmin = currentUser?.role === 'system_admin';
   const [versionOpen, setVersionOpen] = useState(false);
   const [useOpen, setUseOpen] = useState(false);
   const [statusOpen, setStatusOpen] = useState(false);
@@ -94,6 +96,7 @@ export function TemplateDetailPage() {
   if (isError || !data) return <ErrorState message="模板详情加载失败" onRetry={() => refetch()} />;
 
   const { template, versions } = data;
+  const canManage = isAdmin || Boolean(currentUser && template.created_by === currentUser.id);
   const activeVersions = versions.filter((v) => v.status === 'active' || v.status === 'published');
   const openVersionForm = (version?: TemplateVersion) => {
     form.resetFields();
@@ -104,7 +107,7 @@ export function TemplateDetailPage() {
       print_config: version ? JSON.stringify(version.print_config, null, 2) : '{"page_size":"A4","orientation":"portrait","margins":{"top":15,"bottom":15,"left":12,"right":12}}',
       formulas: JSON.stringify(version?.formulas || {}, null, 2),
       change_summary: undefined,
-      publish: true,
+      publish: isAdmin,
     });
     setVersionOpen(true);
   };
@@ -121,7 +124,7 @@ export function TemplateDetailPage() {
               基于此模板创建资料
             </Button>
             {isAdmin && <Button onClick={() => { statusForm.setFieldsValue({ status: template.status, reason: '' }); setStatusOpen(true); }}>变更状态</Button>}
-            {isAdmin && <Button type="primary" icon={<PlusOutlined />} onClick={() => openVersionForm(versions[0])}>新建版本</Button>}
+            {canManage && <Button type="primary" icon={<PlusOutlined />} onClick={() => openVersionForm(versions[0])}>新建版本</Button>}
           </Space>
         }
       />
@@ -151,6 +154,8 @@ export function TemplateDetailPage() {
         </Descriptions>
       </Card>
 
+      <TemplateReviewPanel templateId={id} versions={versions} reviewState={template.review_state} />
+
       <Card title={<Title level={5} style={{ margin: 0 }}>版本记录</Title>}>
         <Table<TemplateVersion>
           rowKey="id"
@@ -168,7 +173,7 @@ export function TemplateDetailPage() {
               render: (_, record) => (
                 <Space>
                   <Button size="small" type="link" onClick={() => openVersionForm(record)}>查看配置</Button>
-                  {isAdmin && record.status !== 'active' && record.status !== 'published' && (
+                  {canManage && record.status !== 'active' && record.status !== 'published' && (
                     <Button size="small" type="link" loading={publish.isPending} onClick={() => publish.mutate(record.id)}>发布此版本</Button>
                   )}
                 </Space>

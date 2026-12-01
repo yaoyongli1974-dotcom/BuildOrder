@@ -1,9 +1,13 @@
-# 筑序 · 建筑资料云（v1.2）
+# 筑序 · 建筑资料云（v1.3）
 
 [![CI](https://github.com/yaoyongli1974-dotcom/BuildOrder/actions/workflows/ci.yml/badge.svg)](https://github.com/yaoyongli1974-dotcom/BuildOrder/actions/workflows/ci.yml)
 
 跨平台 B/S 建筑工程资料编制平台。以「项目 → 工程结构 → 资料目录 → 模板 → 资料」为主线，
 提供模板驱动的表格编制、自动填充、版本与审计、Excel 导入、XLSX/PDF 导出与附件管理。
+v1.3 在 v1.2 标准模板治理之上增加大表格虚拟化与真实浏览器性能基线、公式依赖图/增量计算、
+模板审核会签、跨模板批量迁移任务、企业组织与工程隔离、文件完整性巡检、备份恢复演练与
+生产可观测性门禁；不重复 v1.2 已有模板治理、公式解析、规则引擎与单资料迁移能力。
+
 v1.2 在专业表格引擎之上增加标准模板治理（分类/专业/地区/标准版本/生命周期/私有可见性）、
 受控公式与规则引擎、模板版本升级迁移（差异预览/字段映射/事务回滚/审计），
 并完成路由级拆包、前端 lint 门禁与真实资料输出回归。
@@ -141,4 +145,11 @@ docker compose -f deployment/docker-compose.yml --env-file .env up -d --build
 - [测试与验收](docs/testing.md)
 - [v1.0.1 生产可靠性验证报告](docs/v1.0.1-verification.md)
 - [v1.1 专业表格引擎技术报告](docs/v1.1-table-engine.md)
+- [v1.3 交付报告](docs/v1.3-delivery-report.md)
+- [v1.3 大表格性能报告](docs/v1.3-performance-report.md)
+- [v1.3 公式增量计算报告](docs/v1.3-formula-incremental-report.md)
+- [v1.3 模板审核工作流](docs/v1.3-review-workflow.md)
+- [v1.3 迁移任务可靠性](docs/v1.3-migration-jobs.md)
+- [v1.3 权限、存储与安全](docs/v1.3-security-storage.md)
+- [v1.3 生产运维与验收](docs/v1.3-operations.md)
 - [v1.2 标准模板治理、公式规则与迁移报告](docs/v1.2-governance-report.md)

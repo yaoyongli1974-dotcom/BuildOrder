@@ -344,6 +344,29 @@ def _load_target(db: Session, user, target_version_id: str) -> tuple[TemplateVer
     return target, template
 
 
+def _eligibility(db: Session, doc: Document, source: TemplateVersion,
+                 target: TemplateVersion) -> dict:
+    from app.models.project import Project
+    project = db.get(Project, doc.project_id)
+    source_tpl = db.get(Template, source.template_id)
+    target_tpl = db.get(Template, target.template_id)
+    warnings: list[str] = []
+    if (project and target_tpl and project.project_type and target_tpl.project_type
+            and project.project_type != target_tpl.project_type):
+        warnings.append("工程类型与目标模板适用工程类型不一致，请确认迁移资格")
+    if (source_tpl and target_tpl and source_tpl.document_type and target_tpl.document_type
+            and source_tpl.document_type != target_tpl.document_type):
+        warnings.append("资料类型发生变化，需确认目标模板业务适用范围")
+    return {
+        "project_type": project.project_type if project else "",
+        "source_document_type": source_tpl.document_type if source_tpl else "",
+        "target_document_type": target_tpl.document_type if target_tpl else "",
+        "cross_template": source.template_id != target.template_id,
+        "warnings": warnings,
+        "eligible": True,
+    }
+
+
 def preview(db: Session, user, doc: Document, target_version_id: str,
             mapping: dict | None) -> dict:
     source = db.get(TemplateVersion, doc.template_version_id)
@@ -354,8 +377,10 @@ def preview(db: Session, user, doc: Document, target_version_id: str,
         err(400, "SAME_TEMPLATE_VERSION", "目标模板版本与当前版本相同")
     dd = db.execute(select(DocumentData).where(
         DocumentData.document_id == doc.id)).scalar_one_or_none()
-    return analyze(doc, source, target, (dd.data if dd else {}) or {},
-                   (dd.cells if dd else {}) or {}, mapping)
+    result = analyze(doc, source, target, (dd.data if dd else {}) or {},
+                     (dd.cells if dd else {}) or {}, mapping)
+    result["eligibility"] = _eligibility(db, doc, source, target)
+    return result
 
 
 def run(db: Session, user, doc: Document, target_version_id: str,

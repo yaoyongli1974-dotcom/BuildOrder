@@ -404,12 +404,19 @@ def format_decimal(value: Decimal) -> str:
 
 
 class Calculator:
-    def __init__(self, cells: dict, compiled: dict[str, CompiledFormula]):
+    def __init__(self, cells: dict, compiled: dict[str, CompiledFormula],
+                 preset_results: dict[str, str] | None = None,
+                 preset_errors: dict[str, dict] | None = None,
+                 recompute: set[str] | None = None):
         self.cells = cells
         self.compiled = compiled
         self.results: dict[str, str] = {}
         self.errors: dict[str, dict] = {}
         self.active: set[str] = set()
+        # 增量计算：未受影响节点直接复用旧结果/旧错误，不再求值。
+        self.preset_results = preset_results or {}
+        self.preset_errors = preset_errors or {}
+        self.recompute = recompute
 
     def value(self, ref: str):
         if ref in self.results:
@@ -417,6 +424,11 @@ class Calculator:
         if ref in self.compiled:
             if ref in self.active:
                 raise FormulaError("FORMULA_CIRCULAR", f"公式循环引用: {ref}")
+            if ref in self.preset_errors:
+                raise FormulaError("DEPENDENCY_ERROR", f"依赖公式 {ref} 计算失败")
+            if (ref in self.preset_results
+                    and (self.recompute is None or ref not in self.recompute)):
+                return Decimal(self.preset_results[ref])
             if ref in self.errors:
                 raise FormulaError("DEPENDENCY_ERROR", f"依赖公式 {ref} 计算失败")
             self.active.add(ref)

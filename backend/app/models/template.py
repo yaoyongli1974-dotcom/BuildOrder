@@ -37,6 +37,11 @@ class Template(UUIDPkMixin, TimestampMixin, Base):
     status_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status_changed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     status_changed_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    # v1.3 审核会签：审核状态独立于生命周期，发布必须绑定已批准的内容快照。
+    review_state: Mapped[str] = mapped_column(String(20), nullable=False, default="none", index=True)
+    review_version_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    approved_review_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
+    approved_content_hash: Mapped[str] = mapped_column(String(64), nullable=False, default="")
 
 
 class TemplateVersion(UUIDPkMixin, TimestampMixin, Base):

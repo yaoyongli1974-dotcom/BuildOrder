@@ -74,6 +74,11 @@ class TemplateOut(ORMModel):
     status_reason: str = ""
     status_changed_at: Optional[datetime] = None
     status_changed_by: Optional[str] = None
+    review_state: str = "none"
+    review_version_id: Optional[str] = None
+    approved_review_id: Optional[str] = None
+    approved_content_hash: str = ""
+    created_by: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 

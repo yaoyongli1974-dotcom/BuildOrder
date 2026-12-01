@@ -7,6 +7,7 @@ from sqlalchemy.orm import Mapped, mapped_column
 from app.core.base import TimestampMixin, UUIDPkMixin, utcnow
 from app.core.database import Base
 from app.models._types import jsonb
+from app.models._types import jsonb
 
 
 class User(UUIDPkMixin, TimestampMixin, Base):
@@ -39,8 +40,13 @@ class RefreshToken(Base):
 
 
 class Organization(UUIDPkMixin, TimestampMixin, Base):
-    """组织预留表，MVP 不启用多级组织。"""
+    """企业组织：v1.3 起启用成员与资源隔离，兼容 v1.2 预留数据。"""
 
     __tablename__ = "organizations"
     name: Mapped[str] = mapped_column(String(200), nullable=False)
     code: Mapped[str] = mapped_column(String(100), nullable=False, unique=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="active", index=True)
+    plan: Mapped[str] = mapped_column(String(30), nullable=False, default="standard")
+    license_status: Mapped[str] = mapped_column(String(20), nullable=False, default="active")
+    settings: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    created_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)

@@ -9,7 +9,8 @@ import type {
   Page,
   StructureNode,
   StructureNodeInput,
-  ValidationIssue, MigrationPreview, DocumentMigration,
+  ValidationIssue, MigrationPreview, DocumentMigration, BatchAssessment,
+  MigrationJob, MigrationJobDetail,
 } from '../types/api';
 
 export const structuresApi = {
@@ -122,6 +123,42 @@ export const documentsApi = {
   }) => request<DocumentMigration>(`/documents/${id}/migrations`, { method: 'POST', body: payload }),
 
   migrations: (id: string) => request<DocumentMigration[]>(`/documents/${id}/migrations`),
+
+  assessBatch: (projectId: string, payload: {
+    target_template_version_id: string;
+    document_ids?: string[];
+    mapping?: Record<string, unknown>;
+  }) => request<BatchAssessment>(`/projects/${projectId}/migrations/assess`, {
+    method: 'POST', body: payload,
+  }),
+
+  createMigrationJob: (projectId: string, payload: {
+    target_template_version_id: string;
+    document_ids?: string[];
+    mapping?: Record<string, unknown>;
+    idempotency_key?: string;
+    timeout_seconds?: number;
+    auto_start?: boolean;
+  }) => request<{ job: MigrationJob }>(`/projects/${projectId}/migration-jobs`, {
+    method: 'POST', body: payload,
+  }),
+
+  migrationJobs: (projectId: string) =>
+    request<MigrationJob[]>(`/projects/${projectId}/migration-jobs`),
+
+  migrationJob: (jobId: string, itemPage = 1, itemPageSize = 50) =>
+    request<MigrationJobDetail>(
+      `/migration-jobs/${jobId}?item_page=${itemPage}&item_page_size=${itemPageSize}`,
+    ),
+
+  runMigrationJob: (jobId: string) =>
+    request<{ job: MigrationJob }>(`/migration-jobs/${jobId}/run`, { method: 'POST' }),
+
+  retryMigrationJob: (jobId: string) =>
+    request<{ job: MigrationJob }>(`/migration-jobs/${jobId}/retry`, { method: 'POST' }),
+
+  cancelMigrationJob: (jobId: string) =>
+    request<{ job: MigrationJob }>(`/migration-jobs/${jobId}/cancel`, { method: 'POST' }),
 
   versions: (id: string) => request<DocumentVersion[]>(`/documents/${id}/versions`),
 

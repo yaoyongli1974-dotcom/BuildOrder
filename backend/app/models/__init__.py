@@ -1,10 +1,17 @@
 from app.core.database import Base  # noqa: F401
 from app.models.user import User, RefreshToken, Organization  # noqa: F401
+from app.models.organization import (  # noqa: F401
+    OrganizationMember, QuotaPolicy, UsageMetric,
+)
 from app.models.project import Project, ProjectMember, ProjectUnit  # noqa: F401
 from app.models.structure import StructureNode  # noqa: F401
 from app.models.template import Template, TemplateVersion  # noqa: F401
+from app.models.review import TemplateReview, ReviewStep, ReviewComment  # noqa: F401
 from app.models.document import (  # noqa: F401
     Document, DocumentData, DocumentVersion, DocumentCategory, DocumentRelation, DocumentMigration,
+)
+from app.models.migration_job import (  # noqa: F401
+    MigrationJob, MigrationJobItem, StorageIntegrityReport,
 )
 from app.models.attachment import Attachment  # noqa: F401
 from app.models.audit import AuditLog  # noqa: F401

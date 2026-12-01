@@ -1,5 +1,5 @@
-import { memo, useCallback, useEffect, useMemo, useRef } from 'react';
-import type { KeyboardEvent, ReactNode } from 'react';
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
+import type { ClipboardEvent, KeyboardEvent, ReactNode, UIEvent } from 'react';
 import type {
   CellStyle, CellType, FieldDef, MergeRange, PrintConfig, TableLayout,
 } from '../types/api';
@@ -23,8 +23,30 @@ interface SheetTableProps {
   onSelect?: (key: string, shiftKey: boolean) => void;
   onChange?: (key: string, value: string) => void;
   onNavigate?: (key: string) => void;
+  /** 区域粘贴：值矩阵从 startKey 开始写入 */
+  onPasteRange?: (startKey: string, values: string[][]) => void;
+  /** 区域复制：返回 TSV 文本；返回 null 时保留浏览器默认复制 */
+  onCopyRange?: (keys: Set<string>) => string | null;
   className?: string;
+  /** 强制启用/禁用行虚拟化；默认大表格（>= 60 行）自动启用 */
+  virtualize?: boolean;
+  /** 虚拟滚动视口高度（px） */
+  viewportHeight?: number;
+  /** 上下预渲染行数 */
+  overscan?: number;
+  onRenderMetric?: (metric: TableRenderMetric) => void;
 }
+
+export interface TableRenderMetric {
+  rows: number;
+  cols: number;
+  renderedRows: number;
+  virtualized: boolean;
+  durationMs: number;
+}
+
+const VIRTUALIZE_THRESHOLD = 60;
+const DEFAULT_ROW_PX = 38;
 
 const ROW_HEIGHT_MM_TO_PX = 3.7795;
 
@@ -65,6 +87,7 @@ interface SheetRowProps {
   formulaValues?: Record<string, string>;
   formulaErrors?: Record<string, { code: string; message: string }>;
   editable: boolean;
+  lazyEditor: boolean;
   isHeader: boolean;
   cellTypes?: Record<string, CellType>;
   templateStyles?: Record<string, CellStyle>;
@@ -77,6 +100,7 @@ interface SheetRowProps {
 function rowCellsEqual(prev: SheetRowProps, next: SheetRowProps): boolean {
   if (prev.row !== next.row || prev.cols !== next.cols || prev.rows !== next.rows) return false;
   if (prev.editable !== next.editable || prev.isHeader !== next.isHeader) return false;
+  if (prev.lazyEditor !== next.lazyEditor) return false;
   if (prev.activeKey !== next.activeKey || prev.heightPx !== next.heightPx) return false;
   if (prev.covered !== next.covered || prev.mergeMap !== next.mergeMap) return false;
   if (prev.selectedKeys !== next.selectedKeys || prev.invalidKeys !== next.invalidKeys) return false;
@@ -108,6 +132,7 @@ const SheetRow = memo(function SheetRow({
   formulaValues,
   formulaErrors,
   editable,
+  lazyEditor,
   isHeader,
   cellTypes,
   templateStyles,
@@ -169,6 +194,8 @@ const SheetRow = memo(function SheetRow({
               {formulaError ? `#${formulaError.code}` : displayValue}
             </span>
           );
+        } else if (editable && lazyEditor && activeKey !== key) {
+          editor = <span className="cell-display" style={{ whiteSpace: 'pre-wrap', display: 'block', minHeight: 28 }}>{displayValue}</span>;
         } else if (editable) {
           if (cellType?.type === 'date') {
             editor = <input {...commonProps} type="date" />;
@@ -223,14 +250,22 @@ export function SheetTable({
   onSelect,
   onChange,
   onNavigate,
+  onPasteRange,
+  onCopyRange,
   className,
+  virtualize,
+  viewportHeight = 360,
+  overscan = 1,
+  onRenderMetric,
 }: SheetTableProps) {
-  const rows = Math.max(1, Math.min(500, layout.rows || 1));
+  const rows = Math.max(1, Math.min(5000, layout.rows || 1));
   const cols = Math.max(1, Math.min(100, layout.cols || 1));
   const headerRows = Math.max(0, Math.min(rows, layout.headerRows || 0));
   const repeatHeader = layout.repeatHeader !== false;
   const splitHeader = headerRows > 0 && repeatHeader;
   const theadRows = splitHeader ? headerRows : 0;
+  const bodyStart = theadRows;
+  const bodyCount = rows - bodyStart;
 
   // 跨 thead/tbody 的合并无法用合法 HTML 表达；渲染时忽略（编辑时由校验拦截）。
   const visualMerges = useMemo(
@@ -258,17 +293,118 @@ export function SheetTable({
   const handleNavigate = useCallback((key: string) => onNavigateRef.current?.(key), []);
 
   const tableRef = useRef<HTMLTableElement>(null);
+  const scrollRef = useRef<HTMLDivElement>(null);
   const prevActiveRef = useRef<string | undefined>();
+  const pendingFocusRef = useRef<string | undefined>();
+
+  // 行高预算：优先使用 layout 行高（mm→px），用于虚拟滚动定位与撑开占位行。
+  const rowHeightsPx = useMemo(
+    () => Array.from({ length: bodyCount }, (_, index) =>
+      rowHeightPixels(layout.rowHeights?.[bodyStart + index]) || DEFAULT_ROW_PX),
+    [layout.rowHeights, bodyStart, bodyCount],
+  );
+  const offsets = useMemo(() => {
+    const values = [0];
+    for (const height of rowHeightsPx) values.push(values[values.length - 1] + height);
+    return values;
+  }, [rowHeightsPx]);
+
+  const activeVirtual = virtualize ?? rows >= VIRTUALIZE_THRESHOLD;
+  const virtualized = activeVirtual && bodyCount > VIRTUALIZE_THRESHOLD;
+  const [scrollTop, setScrollTop] = useState(0);
+  const [measuredHeight, setMeasuredHeight] = useState(viewportHeight);
+
+  const windowRange = useMemo(() => {
+    if (!virtualized) return { start: 0, end: bodyCount, top: 0, bottom: 0 };
+    const height = measuredHeight || viewportHeight;
+    let start = 0;
+    while (start < bodyCount - 1 && offsets[start + 1] <= scrollTop) start += 1;
+    let end = start;
+    while (end < bodyCount && offsets[end] < scrollTop + height) end += 1;
+    start = Math.max(0, start - overscan);
+    end = Math.min(bodyCount, end + overscan);
+    // 合并单元格锚点可能位于窗口上方；扩展窗口保证 rowSpan 合法且不丢内容。
+    for (const merge of visualMerges) {
+      const anchor = merge.r1 - bodyStart;
+      const last = merge.r2 - bodyStart;
+      if (last < 0) continue;
+      if (anchor < start && last >= start) start = Math.max(0, anchor);
+    }
+    return {
+      start,
+      end,
+      top: offsets[start],
+      bottom: offsets[bodyCount] - offsets[end],
+    };
+  }, [virtualized, measuredHeight, viewportHeight, offsets, bodyCount, scrollTop, overscan, visualMerges, bodyStart]);
+
   useEffect(() => {
-    if (!activeKey || prevActiveRef.current === activeKey) return;
-    prevActiveRef.current = activeKey;
+    if (!virtualized) return;
+    const node = scrollRef.current;
+    if (node && node.clientHeight) setMeasuredHeight(node.clientHeight);
+  }, [virtualized]);
+
+  const focusActive = useCallback(() => {
     const scope = tableRef.current;
-    if (!scope) return;
+    if (!scope || !activeKey) return false;
     const target = scope.querySelector<HTMLElement>(
-      `[data-cell="${activeKey}"] input, [data-cell="${activeKey}"] select`,
+      `[data-cell="${activeKey}"] input, [data-cell="${activeKey}"] select, [data-cell="${activeKey}"]`,
     );
     target?.focus();
+    return Boolean(target && target.matches('input,select'));
   }, [activeKey]);
+
+  useEffect(() => {
+    if (!activeKey || prevActiveRef.current === activeKey) {
+      if (activeKey && pendingFocusRef.current === activeKey) {
+        if (focusActive()) pendingFocusRef.current = undefined;
+      }
+      return;
+    }
+    prevActiveRef.current = activeKey;
+    if (focusActive()) return;
+    const position = parseCellKey(activeKey);
+    if (position && virtualized) {
+      const bodyIndex = Math.max(0, Math.min(bodyCount - 1, position.row - bodyStart));
+      const node = scrollRef.current;
+      if (node) {
+        node.scrollTop = Math.max(0, offsets[bodyIndex] - (measuredHeight || viewportHeight) / 3);
+        setScrollTop(node.scrollTop);
+      }
+      pendingFocusRef.current = activeKey;
+    }
+  }, [activeKey, virtualized, bodyStart, bodyCount, offsets, measuredHeight, viewportHeight, focusActive]);
+
+  const handleScroll = useCallback((event: UIEvent<HTMLDivElement>) => {
+    const node = event.currentTarget;
+    setScrollTop(node.scrollTop);
+    if (node.clientHeight) setMeasuredHeight(node.clientHeight);
+  }, []);
+
+  const handlePaste = useCallback((event: ClipboardEvent<HTMLTableElement>) => {
+    if (!onPasteRange) return;
+    const text = event.clipboardData?.getData('text/plain') ?? '';
+    if (!text) return;
+    const key = activeKey || Array.from(selectedKeys || [])[0] || 'A1';
+    const values = text.replace(/\r/g, '').split('\n').filter((line, index, all) =>
+      !(index === all.length - 1 && line === '')).map((line) => line.split('\t'));
+    if (!values.length) return;
+    if (values.length === 1 && values[0].length === 1) return; // 单值交给浏览器输入框
+    event.preventDefault();
+    onPasteRange(key, values);
+  }, [onPasteRange, activeKey, selectedKeys]);
+
+  const handleCopy = useCallback((event: ClipboardEvent<HTMLTableElement>) => {
+    if (!onCopyRange) return;
+    const selection = typeof window !== 'undefined' ? window.getSelection()?.toString() : '';
+    if (selection) return;
+    const keys = selectedKeys && selectedKeys.size ? selectedKeys : new Set(activeKey ? [activeKey] : []);
+    if (!keys.size) return;
+    const text = onCopyRange(keys);
+    if (text === null) return;
+    event.preventDefault();
+    event.clipboardData.setData('text/plain', text);
+  }, [onCopyRange, selectedKeys, activeKey]);
 
   // colWidths 是相对权重（与后端 PDF/XLSX 一致），前端按百分比分配总宽。
   const colWeights = Array.from({ length: cols }, (_, index) =>
@@ -293,6 +429,7 @@ export function SheetTable({
       formulaValues={formulaValues}
       formulaErrors={formulaErrors}
       editable={editable}
+      lazyEditor={virtualized}
       isHeader={row < headerRows}
       cellTypes={layout.cellTypes}
       templateStyles={layout.styles}
@@ -303,11 +440,25 @@ export function SheetTable({
     />
   );
 
-  return (
+  const renderedCount = splitHeader
+    ? theadRows + (windowRange.end - windowRange.start)
+    : windowRange.end - windowRange.start;
+  useLayoutEffect(() => {
+    if (!onRenderMetric) return;
+    // 渲染耗时由浏览器 PerformanceObserver（longtask）与交互指标补充；
+    // 组件内不调用 performance.now() 以免破坏 React 渲染纯度。
+    onRenderMetric({
+      rows, cols, renderedRows: renderedCount, virtualized, durationMs: 0,
+    });
+  }, [onRenderMetric, rows, cols, renderedCount, virtualized]);
+
+  const table = (
     <table
       ref={tableRef}
       className={`editor-sheet ${className || ''}`}
       style={{ width: '100%', tableLayout: 'fixed' }}
+      onPaste={handlePaste}
+      onCopy={handleCopy}
     >
       <colgroup>
         {Array.from({ length: cols }, (_, c) => (
@@ -316,19 +467,55 @@ export function SheetTable({
       </colgroup>
       {splitHeader ? (
         <>
-          <thead>
+          <thead style={virtualized ? { position: 'sticky', top: 0, zIndex: 2 } : undefined}>
             {Array.from({ length: theadRows }, (_, row) => renderRow(row))}
           </thead>
           <tbody>
-            {Array.from({ length: rows - theadRows }, (_, index) => renderRow(index + theadRows))}
+            {virtualized && windowRange.top > 0 && (
+              <tr aria-hidden="true" style={{ height: windowRange.top }}>
+                <td colSpan={cols} style={{ padding: 0, border: 0 }} />
+              </tr>
+            )}
+            {Array.from({ length: windowRange.end - windowRange.start }, (_, index) =>
+              renderRow(bodyStart + windowRange.start + index))}
+            {virtualized && windowRange.bottom > 0 && (
+              <tr aria-hidden="true" style={{ height: windowRange.bottom }}>
+                <td colSpan={cols} style={{ padding: 0, border: 0 }} />
+              </tr>
+            )}
           </tbody>
         </>
       ) : (
         <tbody>
-          {Array.from({ length: rows }, (_, row) => renderRow(row))}
+          {virtualized && windowRange.top > 0 && (
+            <tr aria-hidden="true" style={{ height: windowRange.top }}>
+              <td colSpan={cols} style={{ padding: 0, border: 0 }} />
+            </tr>
+          )}
+          {Array.from({ length: windowRange.end - windowRange.start }, (_, index) =>
+            renderRow(windowRange.start + index))}
+          {virtualized && windowRange.bottom > 0 && (
+            <tr aria-hidden="true" style={{ height: windowRange.bottom }}>
+              <td colSpan={cols} style={{ padding: 0, border: 0 }} />
+            </tr>
+          )}
         </tbody>
       )}
     </table>
+  );
+
+  if (!virtualized) return table;
+  return (
+    <div
+      ref={scrollRef}
+      className="sheet-virtual-scroll"
+      style={{ maxHeight: viewportHeight, overflow: 'auto', position: 'relative' }}
+      onScroll={handleScroll}
+      data-virtualized="true"
+      data-rendered-rows={renderedCount}
+    >
+      {table}
+    </div>
   );
 }
 

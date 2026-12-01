@@ -34,7 +34,7 @@ import {
 } from '../components';
 import { FieldPanel } from '../components/FieldPanel';
 import {
-  PrintSheet, SheetTable, applyPrintConfig, type NormalizedCell,
+  PrintSheet, SheetTable, applyPrintConfig, type NormalizedCell, type TableRenderMetric,
 } from '../components/SheetTable';
 import { CopyDocumentModal, MoveDocumentModal } from '../components/DocumentDialogs';
 import {
@@ -49,6 +49,7 @@ import type {
   CellStyle, CellType, CellValue, Category, DocumentDetail, FieldDef, TableLayout,
   ValidationIssue,
 } from '../types/api';
+import { observeLongTasks, recordPerf } from '../utils/perf';
 
 const { Text } = Typography;
 
@@ -163,8 +164,8 @@ export function DocumentEditorPage() {
 
   const [history, setHistory] = useState<History | null>(null);
   const [version, setVersion] = useState(0);
-  const [savedSnapshot, setSavedSnapshot] = useState('');
   const [saveStatus, setSaveStatus] = useState<SaveStatus>('idle');
+  const [dirty, setDirty] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [conflict, setConflict] = useState<ConflictInfo | null>(null);
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
@@ -180,6 +181,9 @@ export function DocumentEditorPage() {
   const [formulaText, setFormulaText] = useState('');
   const initializedRef = useRef(false);
   const saveFnRef = useRef<() => Promise<void>>(async () => {});
+  const formulaValuesRef = useRef<Record<string, string>>({});
+  const noVirtual = typeof window !== 'undefined'
+    && new URLSearchParams(window.location.search).get('novirtual') === '1';
 
   const { data: detail, isLoading, isError, refetch } = useQuery({
     queryKey: ['document', id],
@@ -199,8 +203,7 @@ export function DocumentEditorPage() {
   });
 
   const current = history?.present;
-  const snapshotText = current ? snapshotJson(current) : '';
-  const dirty = Boolean(current && snapshotText !== savedSnapshot);
+  // dirty 使用显式状态，避免每次按键对 5 万单元格做 JSON 序列化导致输入卡顿。
   const fields: FieldDef[] = detail?.template.field_schema?.fields || [];
   const templateLayout = detail?.template.table_layout || FALLBACK_LAYOUT;
   const layout = useMemo(
@@ -214,6 +217,7 @@ export function DocumentEditorPage() {
   const activeKey = focus || anchor;
 
   const commit = useCallback((mutate: (snapshot: Snapshot) => Snapshot) => {
+    setDirty(true);
     setHistory((prev) => {
       if (!prev) return prev;
       return {
@@ -227,6 +231,67 @@ export function DocumentEditorPage() {
   const setCellValue = useCallback((key: string, value: string) => {
     commit((snap) => ({ ...snap, cells: { ...snap.cells, [key]: { ...(snap.cells[key] || { style: {} }), value } } }));
   }, [commit]);
+
+  const pasteRange = useCallback((startKey: string, values: string[][]) => {
+    const start = parseCellKey(startKey);
+    if (!start || !values.length) return;
+    const started = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    let written = 0;
+    commit((snap) => {
+      const cells = { ...snap.cells };
+      values.forEach((line, dr) => {
+        line.forEach((value, dc) => {
+          const row = start.row + dr;
+          const col = start.col + dc;
+          if (row < 0 || col < 0 || row >= layout.rows || col >= layout.cols) return;
+          const key = cellKey(row, col);
+          cells[key] = { ...(cells[key] || { style: {} }), value };
+          written += 1;
+        });
+      });
+      return { ...snap, cells };
+    });
+    const ended = typeof performance !== 'undefined' ? performance.now() : Date.now();
+    recordPerf('table.paste', {
+      rows: values.length,
+      cols: values[0]?.length || 0,
+      written,
+    }, ended - started);
+  }, [commit, layout.rows, layout.cols]);
+
+  const copyRange = useCallback((keys: Set<string>): string | null => {
+    if (!current) return null;
+    const positions = Array.from(keys).map((key) => parseCellKey(key)).filter(
+      (value): value is { row: number; col: number } => value !== null,
+    );
+    if (!positions.length) return null;
+    const minRow = Math.min(...positions.map((p) => p.row));
+    const maxRow = Math.max(...positions.map((p) => p.row));
+    const minCol = Math.min(...positions.map((p) => p.col));
+    const maxCol = Math.max(...positions.map((p) => p.col));
+    const lines: string[] = [];
+    for (let row = minRow; row <= maxRow; row += 1) {
+      const line: string[] = [];
+      for (let col = minCol; col <= maxCol; col += 1) {
+        const key = cellKey(row, col);
+        line.push(formulaValuesRef.current[key] ?? current.cells[key]?.value ?? '');
+      }
+      lines.push(line.join('\t'));
+    }
+    recordPerf('table.copy', { cells: (maxRow - minRow + 1) * (maxCol - minCol + 1) });
+    return lines.join('\n');
+  }, [current]);
+
+  const handleRenderMetric = useCallback((metric: TableRenderMetric) => {
+    recordPerf('table.render', {
+      rows: metric.rows,
+      cols: metric.cols,
+      renderedRows: metric.renderedRows,
+      virtualized: metric.virtualized,
+    }, metric.durationMs);
+  }, []);
+
+  useEffect(() => observeLongTasks(), []);
 
   const patchCellStyle = useCallback((patch: Partial<CellStyle>) => {
     const keys = Array.from(selectedKeys);
@@ -369,11 +434,10 @@ export function DocumentEditorPage() {
             onOk: () => {
               setHistory({ past: [], present: { data: draft.data, cells: draft.cells }, future: [] });
               setVersion(draft.version || detail.document.version);
-              setSavedSnapshot(snapshotJson(server));
+              setDirty(true);
             },
             onCancel: () => {
               setHistory({ past: [], present: server, future: [] });
-              setSavedSnapshot(snapshotJson(server));
               localStorage.removeItem(draftKey(id));
             },
           });
@@ -384,20 +448,27 @@ export function DocumentEditorPage() {
       }
     }
     setHistory({ past: [], present: server, future: [] });
-    setSavedSnapshot(snapshotJson(server));
   }, [detail, history, id]);
 
-  // 本地草稿持久化（刷新恢复）
+  // 本地草稿持久化（刷新恢复）：防抖写入，避免大表格每次按键序列化阻塞主线程。
   useEffect(() => {
     if (!current) return;
     if (!dirty) {
       localStorage.removeItem(draftKey(id));
-    } else {
-      localStorage.setItem(draftKey(id), JSON.stringify({ ...current, version, savedAt: Date.now() }));
+      return;
     }
+    const timer = window.setTimeout(() => {
+      try {
+        localStorage.setItem(draftKey(id), JSON.stringify({ ...current, version, savedAt: Date.now() }));
+      } catch {
+        // 存储配额不足时不阻塞编辑，保存仍以服务端为准。
+      }
+    }, 800);
+    return () => window.clearTimeout(timer);
   }, [current, dirty, id, version]);
 
   const formulaValues = detail?.formula_results || {};
+  formulaValuesRef.current = formulaValues;
   const formulaErrors = detail?.formula_errors || {};
 
   const openFormulaEditor = () => {
@@ -441,6 +512,7 @@ export function DocumentEditorPage() {
       if (!snapshot || !detail) return;
       setSaveStatus('saving');
       setSaveError('');
+      const saveStarted = typeof performance !== 'undefined' ? performance.now() : Date.now();
       try {
         const result = await documentsApi.save(id, {
           version: options?.force && conflict ? conflict.server_version : version,
@@ -450,8 +522,13 @@ export function DocumentEditorPage() {
           reason: options?.reason,
           change_summary: '在线编辑器保存',
         });
+        const saveEnded = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        recordPerf('document.save', {
+          rows: layout.rows, cols: layout.cols,
+          cells: Object.keys(snapshot.cells).length, status: 'success',
+        }, saveEnded - saveStarted);
         setVersion(result.document.version);
-        setSavedSnapshot(snapshotJson(snapshot));
+        setDirty(false);
         localStorage.removeItem(draftKey(id));
         setSaveStatus('saved');
         setConflict(null);
@@ -460,6 +537,8 @@ export function DocumentEditorPage() {
         const fresh = await documentsApi.get(id);
         queryClient.setQueryData<DocumentDetail>(['document', id], fresh);
       } catch (error) {
+        const saveEnded = typeof performance !== 'undefined' ? performance.now() : Date.now();
+        recordPerf('document.save', { status: 'error' }, saveEnded - saveStarted);
         if (error instanceof ApiException && error.status === 409) {
           const details = (error.details || {}) as ConflictInfo;
           setConflict({ ...details, server_version: details.server_version || version });
@@ -472,7 +551,7 @@ export function DocumentEditorPage() {
         }
       }
     },
-    [detail, history, id, version, conflict, queryClient],
+    [detail, history, id, version, conflict, queryClient, layout.rows, layout.cols],
   );
   saveFnRef.current = doSave;
 
@@ -481,7 +560,7 @@ export function DocumentEditorPage() {
     if (!dirty || saveStatus === 'saving' || saveStatus === 'conflict') return;
     const timer = window.setTimeout(() => void saveFnRef.current(), Math.max(1, prefs.autosaveSeconds) * 1000);
     return () => window.clearTimeout(timer);
-  }, [snapshotText, dirty, saveStatus, prefs.autosaveSeconds]);
+  }, [current, dirty, saveStatus, prefs.autosaveSeconds]);
 
   const reloadFromServer = async () => {
     const result = await refetch();
@@ -489,7 +568,7 @@ export function DocumentEditorPage() {
     const snapshot = snapshotOf(result.data);
     setHistory({ past: [], present: snapshot, future: [] });
     setVersion(result.data.document.version);
-    setSavedSnapshot(snapshotJson(snapshot));
+    setDirty(false);
     localStorage.removeItem(draftKey(id));
     setConflict(null);
     setSaveStatus('saved');
@@ -894,6 +973,10 @@ export function DocumentEditorPage() {
                 }}
                 onChange={setCellValue}
                 onNavigate={(key) => { setAnchor(key); setFocus(key); }}
+                onPasteRange={pasteRange}
+                onCopyRange={copyRange}
+                onRenderMetric={handleRenderMetric}
+                virtualize={noVirtual ? false : undefined}
               />
             </div>
             {allIssues.length > 0 && (

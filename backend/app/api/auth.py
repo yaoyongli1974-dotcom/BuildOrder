@@ -39,3 +39,19 @@ def logout(request: Request, db: Session = Depends(get_db),
 @router.get("/me", response_model=UserOut, summary="当前用户信息")
 def me(user=Depends(get_current_user)):
     return user
+
+
+@router.get("/users", summary="用户检索（审核人/成员选择）")
+def list_users(search: str = "", limit: int = 20, db: Session = Depends(get_db),
+               user=Depends(get_current_user)):
+    from sqlalchemy import or_, select
+    from app.models.user import User
+    limit = max(1, min(limit, 50))
+    q = select(User).where(User.is_active.is_(True))
+    if search:
+        term = f"%{search}%"
+        q = q.where(or_(User.username.like(term), User.full_name.like(term),
+                        User.email.like(term)))
+    rows = db.execute(q.order_by(User.username).limit(limit)).scalars().all()
+    return [{"id": u.id, "username": u.username, "full_name": u.full_name,
+             "role": u.role} for u in rows]

@@ -9,6 +9,7 @@ from app.core.errors import err
 from app.models.template import Template, TemplateVersion
 from app.schemas.template import TemplateCreate, ValidationResult, VersionCreate
 from app.services.formula_service import validate_formulas
+from app.services.review_service import content_hash, invalidate_active_reviews
 from app.services.table_layout_service import ref_to_rc, resolve_layout, validate_layout
 
 ALLOWED_FIELD_TYPES = {
@@ -237,6 +238,11 @@ def create_template(db: Session, data: TemplateCreate, user_id: str) -> tuple[Te
     tpl.current_version = 1
     if data.publish:
         _publish_in_session(db, tpl, ver)
+        tpl.review_state = "none"
+        tpl.approved_review_id = None
+        tpl.approved_content_hash = ""
+    else:
+        tpl.review_state = "none"
     try:
         db.commit()
     except IntegrityError:
@@ -274,14 +280,41 @@ def _publish_in_session(db: Session, tpl: Template, ver: TemplateVersion) -> Tem
     return ver
 
 
-def publish_version(db: Session, tpl: Template, ver: TemplateVersion) -> TemplateVersion:
+def publish_version(db: Session, tpl: Template, ver: TemplateVersion, user,
+                    force: bool = False, reason: str = "") -> TemplateVersion:
+    """发布必须绑定已批准审核快照；系统管理员可显式强制发布并留下审计。"""
+    ver = db.execute(
+        select(TemplateVersion).where(TemplateVersion.id == ver.id)
+        .with_for_update().execution_options(populate_existing=True)
+    ).scalar_one()
+    tpl = db.execute(
+        select(Template).where(Template.id == tpl.id)
+        .with_for_update().execution_options(populate_existing=True)
+    ).scalar_one()
+    if force:
+        if user.role != "system_admin":
+            err(403, "ADMIN_REQUIRED", "仅系统管理员可强制发布")
+    else:
+        if tpl.review_state != "approved":
+            err(409, "REVIEW_REQUIRED", "模板必须完成审核批准后才能发布")
+        if not tpl.approved_review_id or tpl.review_version_id != ver.id:
+            err(409, "REVIEW_VERSION_MISMATCH", "审批绑定的模板版本与当前发布版本不一致")
+        if tpl.approved_content_hash != content_hash(ver):
+            err(409, "REVIEW_CONTENT_CHANGED", "模板内容与审批快照不一致，请重新审批")
     _publish_in_session(db, tpl, ver)
+    if force and tpl.review_state != "approved":
+        tpl.review_state = "none"
+        tpl.approved_review_id = None
+        tpl.approved_content_hash = ""
     db.commit()
     db.refresh(ver)
     return ver
 
 
-def create_version(db: Session, tpl: Template, data: VersionCreate, user_id: str) -> TemplateVersion:
+def create_version(db: Session, tpl: Template, data: VersionCreate, user_id: str,
+                   user=None) -> TemplateVersion:
+    if user is not None and user.role != "system_admin" and tpl.created_by != user.id:
+        err(403, "TEMPLATE_FORBIDDEN", "仅模板作者或系统管理员可创建新版本")
     result = validate_template(data.field_schema, data.table_layout,
                                data.validation_rules, data.print_config, data.formulas)
     if not result.valid:
@@ -292,6 +325,12 @@ def create_version(db: Session, tpl: Template, data: VersionCreate, user_id: str
     ).scalar_one_or_none()
     if locked is not None:
         tpl = locked
+    # 内容变更使原有审批/批准快照立即失效，禁止旧审批复用到新版本。
+    invalidate_active_reviews(db, tpl.id, "模板内容变更，审批自动失效", user_id)
+    tpl.approved_review_id = None
+    tpl.approved_content_hash = ""
+    tpl.review_version_id = None
+    tpl.review_state = "none"
     max_version = db.execute(
         select(func.max(TemplateVersion.version)).where(TemplateVersion.template_id == tpl.id)
     ).scalar_one() or 0
@@ -306,7 +345,10 @@ def create_version(db: Session, tpl: Template, data: VersionCreate, user_id: str
         db.rollback()
         err(409, "TEMPLATE_VERSION_CONFLICT", "模板版本已被其他操作创建，请刷新后重试")
     if data.publish:
+        if user is not None and user.role != "system_admin":
+            err(403, "ADMIN_REQUIRED", "普通作者不能直接发布版本，请提交审核")
         _publish_in_session(db, tpl, ver)
+        tpl.review_state = "none"
     try:
         db.commit()
     except IntegrityError:
@@ -334,13 +376,16 @@ def change_status(db: Session, tpl: Template, target: str, reason: str, user_id:
     if target not in allowed.get(current, set()):
         err(409, "INVALID_STATUS_TRANSITION", f"不允许从 {current} 变更为 {target}")
     if target == "published":
-        current_ver = db.execute(
-            select(func.count(TemplateVersion.id)).where(
-                TemplateVersion.template_id == tpl.id,
-                TemplateVersion.status.in_(PUBLISHED_STATES))
-        ).scalar_one()
-        if not current_ver:
-            err(422, "TEMPLATE_NOT_PUBLISHED", "模板没有已发布版本，不能标记为已发布")
+        # 发布必须绑定已批准的内容快照；管理员直接创建/强制发布走独立 publish 接口并审计。
+        if tpl.status == "published":
+            return tpl
+        if tpl.review_state != "approved" or not tpl.approved_review_id:
+            err(409, "REVIEW_REQUIRED", "模板必须完成审核批准后才能发布")
+        reviewed = db.get(TemplateVersion, tpl.review_version_id) if tpl.review_version_id else None
+        if not reviewed or reviewed.status not in PUBLISHED_STATES:
+            err(409, "REVIEW_VERSION_MISMATCH", "审批绑定的模板版本不是已发布版本")
+        if content_hash(reviewed) != tpl.approved_content_hash:
+            err(409, "REVIEW_CONTENT_CHANGED", "模板内容与审批快照不一致")
     tpl.status = target
     tpl.status_reason = reason
     tpl.status_changed_at = _now()
@@ -361,7 +406,15 @@ def get_active_version(db: Session, version_id: str) -> TemplateVersion:
     return ver
 
 
-def can_view_template(tpl: Template, user) -> bool:
+def can_view_template(tpl: Template, user, db: Session | None = None) -> bool:
     if user.role == "system_admin" or tpl.visibility == "public":
         return True
-    return bool(tpl.created_by and tpl.created_by == user.id)
+    if tpl.created_by and tpl.created_by == user.id:
+        return True
+    if db is not None:
+        from app.models.review import ReviewStep, TemplateReview
+        return bool(db.execute(select(ReviewStep.id).join(
+            TemplateReview, TemplateReview.id == ReviewStep.review_id).where(
+            ReviewStep.reviewer_id == user.id,
+            TemplateReview.template_id == tpl.id)).first())
+    return False

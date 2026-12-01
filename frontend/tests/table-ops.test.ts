@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import {
   DEFAULT_COL_WIDTH,
   DEFAULT_ROW_HEIGHT_MM,
+  MAX_ROWS,
   deleteCol,
   deleteRow,
   insertCol,
@@ -413,8 +414,8 @@ describe('序列化稳定性', () => {
 
 describe('结构上限', () => {
   it('达到最大行列数后拒绝继续插入而不是静默截断', () => {
-    expect(() => insertRow(makeLayout({ rows: 500, rowHeights: undefined }), {}, 0))
-      .toThrow('表格最多 500 行');
+    expect(() => insertRow(makeLayout({ rows: MAX_ROWS, rowHeights: undefined }), {}, 0))
+      .toThrow(`表格最多 ${MAX_ROWS} 行`);
     expect(() => insertCol(makeLayout({ cols: 100, colWidths: undefined }), {}, 0))
       .toThrow('表格最多 100 列');
   });
