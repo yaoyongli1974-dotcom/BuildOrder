@@ -1,0 +1,19 @@
+{
+  "workers": 4,
+  "session_me_codes": {
+    "200": 60
+  },
+  "refresh_status": 200,
+  "new_session_me": 200,
+  "replay_status": 401,
+  "replay_error": "REFRESH_TOKEN_REUSE",
+  "revoked_access_status": 401,
+  "revoked_error": "SESSION_REVOKED",
+  "race_statuses": [
+    200,
+    409
+  ],
+  "race_initial_version": 751,
+  "race_final_version": 752,
+  "race_single_increment": true
+}

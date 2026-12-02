@@ -1,0 +1,16 @@
+# v1.5.3 30m soak summary
+  "workers": 4,
+  "concurrency": 8,
+  "duration_s": 1803.3,
+  "requests_total": 242913,
+  "success_2xx": 234477,
+  "business_conflict_409": 8276,
+  "rate_limited_429": 0,
+  "other_4xx": 160,
+  "server_5xx": 0,
+  "timeouts": 0,
+  "p95_ms": 127.04,
+  "p99_ms": 157.06,
+  "success_rate_pct": 96.527,
+  "business_conflict_rate_pct": 3.407,
+  "system_error_rate_pct": 0.0

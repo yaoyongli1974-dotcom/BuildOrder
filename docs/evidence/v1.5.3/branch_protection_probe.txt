@@ -1,0 +1,6 @@
+checked_at=2026-12-02T05:20:00Z
+repo=yaoyongli1974-dotcom/BuildOrder
+default_branch=master
+viewer_permissions=admin,maintain,push,pull
+GET /repos/.../branches/master/protection -> HTTP 403 Resource not accessible by personal access token
+GET /repos/.../rulesets -> []

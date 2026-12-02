@@ -1,0 +1,5 @@
+# v1.5.3 本地回归 — code commit ba3de832
+backend pytest（SQLite）: 145 passed, 10 skipped (249.18s)
+backend pytest（真实 PostgreSQL 16.16）: 153 passed, 2 skipped (250.83s)
+v1.5.3 并发一致性用例: 4 passed (多人非重叠编辑 / 重复提交 / 旧版本 PATCH / 双 worker 任务认领)
+v1.5.2 并发压力: 8/16/32/64 + soak 通过
