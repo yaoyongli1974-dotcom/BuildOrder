@@ -105,7 +105,16 @@ def health_deps():
     try:
         with engine.connect() as conn:
             conn.execute(text("SELECT 1"))
-        result["database"] = {"ok": True}
+        pool = engine.pool
+        result["database"] = {
+            "ok": True,
+            "pool": {
+                "size": getattr(pool, "size", lambda: None)(),
+                "checked_in": getattr(pool, "checkedin", lambda: None)(),
+                "checked_out": getattr(pool, "checkedout", lambda: None)(),
+                "overflow": getattr(pool, "overflow", lambda: None)(),
+            },
+        }
     except Exception:
         result["database"] = {"ok": False}
     try:

@@ -10,6 +10,13 @@ class Settings(BaseSettings):
     API_PREFIX: str = "/api/v1"
 
     DATABASE_URL: str = "sqlite:///./zhuxu.db"
+    # 多 worker 部署时每个进程独立连接池；总连接数 ≈ WEB_CONCURRENCY × (DB_POOL_SIZE + DB_MAX_OVERFLOW)。
+    # 默认 5+5，8 worker 约 80 个连接，需低于 PostgreSQL max_connections 并预留运维余量。
+    DB_POOL_SIZE: int = 5
+    DB_MAX_OVERFLOW: int = 5
+    DB_POOL_TIMEOUT: int = 30
+    DB_STATEMENT_TIMEOUT_MS: int = 30000
+    DB_LOCK_TIMEOUT_MS: int = 5000
 
     SECRET_KEY: str = "dev-only-change-me-before-production"
     ALGORITHM: str = "HS256"
@@ -38,6 +45,8 @@ class Settings(BaseSettings):
     JOB_STALE_MINUTES: int = 30
 
     RATE_LIMIT_PER_MINUTE: int = 300
+    # 仅供部署脚本/文档引用：uvicorn/gunicorn worker 数，不参与应用逻辑。
+    WEB_CONCURRENCY: int = 1
     CORS_ORIGINS: str = "*"
     # 仅当应用部署在可信反向代理之后时开启；否则客户端可伪造 X-Forwarded-For。
     TRUST_PROXY_HEADERS: bool = False

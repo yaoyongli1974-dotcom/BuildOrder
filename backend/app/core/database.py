@@ -19,16 +19,20 @@ if _is_sqlite:
         cur.execute("PRAGMA journal_mode=WAL")
         cur.close()
 else:
+    _pool_size = max(1, int(settings.DB_POOL_SIZE))
+    _max_overflow = max(0, int(settings.DB_MAX_OVERFLOW))
     engine = create_engine(
         settings.DATABASE_URL,
         pool_pre_ping=True,
-        pool_size=10,
-        max_overflow=20,
-        pool_timeout=30,
+        pool_size=_pool_size,
+        max_overflow=_max_overflow,
+        pool_timeout=max(1, int(settings.DB_POOL_TIMEOUT)),
         pool_recycle=1800,
         # 防止单个慢查询/锁等待无限占用连接池；生产可通过 DB 参数覆盖更严格值。
-        connect_args={"options": "-c statement_timeout=30000 -c lock_timeout=5000 "
-                                 "-c idle_in_transaction_session_timeout=60000"},
+        connect_args={"options": (
+            f"-c statement_timeout={max(1, int(settings.DB_STATEMENT_TIMEOUT_MS))} "
+            f"-c lock_timeout={max(1, int(settings.DB_LOCK_TIMEOUT_MS))} "
+            "-c idle_in_transaction_session_timeout=60000")},
     )
 
 SessionLocal = sessionmaker(bind=engine, autoflush=False, expire_on_commit=False)

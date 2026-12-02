@@ -56,7 +56,11 @@ services:
       # v1.5：告警读取 backup.sh 写入的状态文件（容器路径，卷 backups 已挂载）。
       BACKUP_STATUS_FILE: ${BACKUP_STATUS_FILE:-/app/backups/backup_status.json}
       BACKUP_STALE_HOURS: ${BACKUP_STALE_HOURS:-26}
-    command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
+      # v1.5.3 多 worker：总连接数 ≈ WEB_CONCURRENCY × (DB_POOL_SIZE + DB_MAX_OVERFLOW)。
+      WEB_CONCURRENCY: ${WEB_CONCURRENCY:-2}
+      DB_POOL_SIZE: ${DB_POOL_SIZE:-5}
+      DB_MAX_OVERFLOW: ${DB_MAX_OVERFLOW:-5}
+    command: ["sh", "-c", "alembic upgrade head && exec uvicorn app.main:app --host 0.0.0.0 --port 8000 --workers ${WEB_CONCURRENCY:-2}"]
     ports:
       # 后端仅绑定回环地址，公网流量统一经 frontend/nginx。
       - "127.0.0.1:8000:8000"

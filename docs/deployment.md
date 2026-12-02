@@ -61,6 +61,33 @@
 > 前端镜像使用仓库内的 `frontend/src`、`frontend/tests` 与 `package-lock.json` 构建；
 > 构建阶段执行 `npm ci && npm run build`，产物由 nginx 提供。
 
+## 二·1 多 Worker 与连接池（v1.5.3）
+
+- `WEB_CONCURRENCY` 控制 uvicorn worker 数；默认 compose 为 2，生产按 CPU 与数据库容量调整。
+- 每个 worker 独立连接池；总连接数近似：
+
+  ```text
+  WEB_CONCURRENCY × (DB_POOL_SIZE + DB_MAX_OVERFLOW)
+  ```
+
+  必须小于 PostgreSQL `max_connections`，并为备份、迁移、运维预留至少 20%。
+- 默认 `DB_POOL_SIZE=5`、`DB_MAX_OVERFLOW=5`；8 worker 约 80 连接。不要用无限增加 worker
+  掩盖数据库瓶颈：先用 `pg_stat_activity`、`pg_locks`、P95/P99 和连接池等待定位。
+- `RATE_LIMIT_PER_MINUTE` 当前是**进程内**限流，多 worker 下总有效阈值约为 N 倍；
+  公网生产建议在 nginx/网关做全局限流，或后续接入 Redis。
+- `/metrics` 也是进程内指标；多 worker 需由 Prometheus 分别抓取每个 worker，或接入聚合层。
+- 会话、刷新令牌、迁移/导出任务状态均在 PostgreSQL 中，多 worker 不依赖粘性会话；
+  任务使用条件 UPDATE 认领，避免重复执行。
+- 备份脚本使用文件锁；多 worker 不改变备份互斥，但备份与恢复仍应在维护窗口停止写入。
+
+### 滚动升级与回滚（需在生产主机执行）
+
+1. 镜像使用 commit SHA 不可变 tag，记录当前 tag、`alembic current`、最近成功备份。
+2. 新版本先启动一个 worker/副本并通过 `/health/ready`，再逐步替换；数据库迁移必须向后兼容。
+3. 回滚时停止写入 → 切回上一镜像 tag → 必要时 `alembic downgrade`（仅对可逆迁移）→
+   验证登录、资料读取、附件下载、订单只读查询。
+4. 保存 `docker compose ps`、镜像 tag、迁移版本、健康检查、回滚耗时与错误日志。
+
 ## 三、反向代理说明
 
 `deployment/nginx/nginx.conf`：

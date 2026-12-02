@@ -261,33 +261,33 @@ def get_document_detail(db: Session, doc: Document) -> dict:
     }
 
 
+def _raise_save_conflict(db: Session, doc: Document, payload: DocumentSaveIn) -> None:
+    from app.core import metrics
+    metrics.inc("document_save_conflicts_total", {"type": "stale_version"})
+    dd = db.execute(select(DocumentData).where(
+        DocumentData.document_id == doc.id)).scalar_one_or_none()
+    err(409, "VERSION_CONFLICT", "资料已被其他用户修改，请重新加载后再保存",
+        {"conflict_type": "stale_version",
+         "client_version": payload.version,
+         "server_version": doc.version,
+         "server_updated_at": doc.updated_at.isoformat() if doc.updated_at else None,
+         "server_updated_by": doc.updated_by,
+         "server_data": dd.data if dd else {},
+         "server_cells": dd.cells if dd else {}})
+
+
 def save_document(db: Session, user, doc: Document, payload: DocumentSaveIn,
                   request=None) -> tuple[Document, bool]:
     from app.core import metrics
     metrics.inc("document_save_attempts_total")
     project = db.get(Project, doc.project_id)
     check_project_writable(project, user)
-    # PostgreSQL 行锁：并发保存串行化，避免两个请求同时通过版本检查造成丢失更新。
-    locked = db.execute(
-        select(Document).where(Document.id == doc.id)
-        .with_for_update()
-        .execution_options(populate_existing=True)
-    ).scalar_one_or_none()
-    if locked is not None:
-        doc = locked
-    if payload.version != doc.version:
-        # 冲突不静默覆盖：返回服务端最新版本与数据供前端三方合并，
-        # 并标明冲突类型，便于区分正常并发与系统性竞争。
-        metrics.inc("document_save_conflicts_total", {"type": "stale_version"})
-        dd = db.execute(select(DocumentData).where(DocumentData.document_id == doc.id)).scalar_one_or_none()
-        err(409, "VERSION_CONFLICT", "资料已被其他用户修改，请重新加载后再保存",
-            {"conflict_type": "stale_version",
-             "client_version": payload.version,
-             "server_version": doc.version,
-             "server_updated_at": doc.updated_at.isoformat() if doc.updated_at else None,
-             "server_updated_by": doc.updated_by,
-             "server_data": dd.data if dd else {},
-             "server_cells": dd.cells if dd else {}})
+    # 先在无锁状态快速拒绝明显过期请求，避免为必然 409 的请求做公式计算。
+    # 只拒绝 payload.version < 已读版本；payload 更新时交给锁内二次校验，
+    # 避免调用方 doc 对象略旧导致的假冲突。
+    if payload.version < doc.version:
+        _raise_save_conflict(db, doc, payload)
+
     ver = db.get(TemplateVersion, doc.template_version_id)
     node = db.get(StructureNode, doc.structure_node_id) if doc.structure_node_id else None
     computed = compute_autofill(project, node, ver)
@@ -305,7 +305,7 @@ def save_document(db: Session, user, doc: Document, payload: DocumentSaveIn,
     dd = db.execute(select(DocumentData).where(DocumentData.document_id == doc.id)).scalar_one_or_none()
     if not dd:
         dd = DocumentData(document_id=doc.id)
-        db.add(dd)
+    # 公式/校验在锁外完成：大表格计算不再长时间持有行锁，显著降低锁竞争。
     dirty_refs = changed_cell_refs(dd.cells, payload.cells)
     formulas_changed = resolve_formulas(ver, merged)[0] != resolve_formulas(ver, dd.data or {})[0]
     _, formula_results, formula_runtime_errors, formula_stats = compute_formula_state_incremental(
@@ -322,6 +322,28 @@ def save_document(db: Session, user, doc: Document, payload: DocumentSaveIn,
         if not check.valid:
             err(422, "VALIDATION_FAILED", "资料校验未通过，不能标记完成",
                 [i.model_dump() for i in check.issues])
+
+    # 计算完成后才获取行锁并二次校验版本；锁内只做写入，缩短持锁时间。
+    locked = db.execute(
+        select(Document).where(Document.id == doc.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one_or_none()
+    if locked is not None:
+        doc = locked
+    if payload.version != doc.version:
+        db.rollback()
+        metrics.inc("document_save_conflicts_total", {"type": "stale_version_after_compute"})
+        dd_latest = db.execute(select(DocumentData).where(
+            DocumentData.document_id == doc.id)).scalar_one_or_none()
+        err(409, "VERSION_CONFLICT", "资料已被其他用户修改，请重新加载后再保存",
+            {"conflict_type": "stale_version",
+             "client_version": payload.version,
+             "server_version": doc.version,
+             "server_updated_at": doc.updated_at.isoformat() if doc.updated_at else None,
+             "server_updated_by": doc.updated_by,
+             "server_data": dd_latest.data if dd_latest else {},
+             "server_cells": dd_latest.cells if dd_latest else {}})
     dd.data, dd.cells, dd.computed = merged, payload.cells, computed
     dd.formula_results, dd.formula_errors = formula_results, formula_runtime_errors
     dd.formula_context = formula_stats.get("context", "")
