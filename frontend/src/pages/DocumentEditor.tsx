@@ -973,6 +973,7 @@ export function DocumentEditorPage() {
             <Button size="small" icon={<PaperClipOutlined />} onClick={() => navigate(`/documents/${id}/attachments`)}>附件</Button>
             <Button size="small" onClick={() => navigate(`/documents/${id}/versions`)}>版本历史</Button>
             <Button size="small" icon={<LinkOutlined />} onClick={() => navigate(`/documents/${id}/relations`)}>关联资料</Button>
+            <Button size="small" onClick={() => navigate(`/documents/${id}/approvals`)}>审核记录</Button>
           </Space>
         }
       />

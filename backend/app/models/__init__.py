@@ -37,3 +37,8 @@ from app.models.ai_governance import StandardClause  # noqa: F401
 from app.models.ai_billing import (  # noqa: F401
     AiBudget, AiCall, AiPriceVersion, ReconciliationFinding, ReconciliationRun,
 )
+
+from app.models.quality import (  # noqa: F401
+    AcceptanceRecord, ApprovalRecord, ApprovalTask, InspectionBatch, MaterialRecord,
+    SignatureRecord, TestRecord,
+)

@@ -380,6 +380,10 @@ def save_document(db: Session, user, doc: Document, payload: DocumentSaveIn,
         reason=payload.reason, change_summary=payload.change_summary or "编辑保存",
         created_by=user.id,
     ))
+    # 审核中/已通过后内容变化 → 审核结果失效（Phase 4）
+    if doc.workflow_state in ("submitted", "reviewing", "approved"):
+        doc.stale_review = True
+        db.add(doc)
     record_audit(db, request, "document.save", "document", doc.id, doc.project_id,
                  {"version": doc.version, "reason": payload.reason})
     db.commit()

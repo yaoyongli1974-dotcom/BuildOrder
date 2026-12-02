@@ -46,6 +46,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'catalogs', icon: <TagsOutlined />, label: '资料目录', path: '/catalogs' },
   { key: 'tasks', icon: <ScheduleOutlined />, label: '我的任务', path: '/tasks' },
   { key: 'reviews', icon: <AuditOutlined />, label: '审核待办', path: '/reviews' },
+  { key: 'approvals', icon: <AuditOutlined />, label: '资料审核', path: '/approvals' },
   { key: 'organizations', icon: <TeamOutlined />, label: '企业组织', path: '/organizations' },
   { key: 'billing', icon: <CreditCardOutlined />, label: '套餐权益', path: '/billing' },
   { key: 'orders', icon: <ShoppingCartOutlined />, label: '订单支付', path: '/orders' },
@@ -63,6 +64,7 @@ export const PROJECT_NAV_ITEMS: NavItem[] = [
   { key: 'processes', icon: <ScheduleOutlined />, label: '施工工序', path: '/processes' },
   { key: 'plan', icon: <ProfileOutlined />, label: '资料计划', path: '/plan' },
   { key: 'completeness', icon: <SafetyOutlined />, label: '完整性检查', path: '/completeness' },
+  { key: 'quality-records', icon: <SafetyCertificateOutlined />, label: '质量验收', path: '/quality-records' },
   { key: 'migration-jobs', icon: <DatabaseOutlined />, label: '批量迁移', path: '/migration-jobs' },
   { key: 'members', icon: <TeamOutlined />, label: '成员权限', path: '/members' },
   { key: 'audit', icon: <AuditOutlined />, label: '操作审计', path: '/audit' },
@@ -85,6 +87,7 @@ export function AppLayout() {
     if (location.pathname.startsWith('/standards')) return 'standards';
     if (location.pathname.startsWith('/templates')) return 'templates';
     if (location.pathname.startsWith('/reviews')) return 'reviews';
+    if (location.pathname.startsWith('/approvals')) return 'approvals';
     if (location.pathname.startsWith('/organizations')) return 'organizations';
     if (location.pathname.startsWith('/catalogs')) return 'catalogs';
     if (location.pathname.startsWith('/tasks')) return 'tasks';

@@ -48,6 +48,7 @@ class Document(UUIDPkMixin, TimestampMixin, Base):
     completed_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     # 预留审核/签认/流程扩展字段，MVP 不使用
     workflow_state: Mapped[str] = mapped_column(String(50), nullable=False, default="none")
+    stale_review: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
 
 
 class DocumentData(UUIDPkMixin, TimestampMixin, Base):
