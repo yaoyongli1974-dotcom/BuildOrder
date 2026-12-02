@@ -9,6 +9,7 @@ import pytest
 from sqlalchemy import func, select
 
 from app.core.base import utcnow
+from app.core.config import settings
 from app.core.database import SessionLocal
 from app.models.commerce import CommerceLedger, Order, Payment, PaymentWebhookEvent, Refund
 from app.models.product import Subscription, SubscriptionEvent
@@ -357,3 +358,157 @@ def test_concurrent_webhook_idempotency_postgres(client):
     assert results.count("ignored") == 4
     with SessionLocal() as db:
         assert db.execute(select(func.count(Subscription.id))).scalar_one() == 1
+
+
+@pytest.mark.skipif(
+    __import__("app.core.config", fromlist=["settings"]).settings.DATABASE_URL.startswith("sqlite"),
+    reason="SQLite 无真实行锁；并发退款在 PostgreSQL CI Job 中验证",
+)
+def test_concurrent_partial_refunds_never_exceed_payment_postgres(client):
+    _register(client, "bob")
+    _register(client, "admin")
+    bob = _login(client, "bob")
+    order = _order(client, bob)
+    payment = _pay(client, bob, order["order_no"])
+    _succeed(client, payment, event_id="evt-concurrent-refund")
+
+    def refund(index):
+        with SessionLocal() as db:
+            user = db.execute(select(User).where(User.username == "bob")).scalar_one()
+            try:
+                row = commerce_service.request_refund(
+                    db, user, payment["payment_no"], amount_cents=6000,
+                    reason=f"并发部分退款 {index}",
+                    idempotency_key=f"concurrent-refund-{index}")
+                return f"ok:{row.id}"
+            except Exception as exc:  # noqa: BLE001 - 断言分类而非吞错
+                return f"err:{type(exc).__name__}:{getattr(exc, 'code', '')}"
+
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        results = list(pool.map(refund, range(2)))
+    assert sum(1 for r in results if r.startswith("ok:")) == 1, results
+    assert sum(1 for r in results if r.startswith("err:ApiError:REFUND_EXCEEDS_PAID")) == 1, results
+    with SessionLocal() as db:
+        pay = db.execute(select(Payment).where(
+            Payment.payment_no == payment["payment_no"])).scalar_one()
+        succeeded = int(db.execute(select(func.coalesce(func.sum(Refund.amount_cents), 0)).where(
+            Refund.payment_id == pay.id, Refund.status == "succeeded")).scalar_one())
+        assert succeeded <= pay.amount_cents
+        assert pay.refunded_cents == succeeded == 6000
+
+
+def test_pending_refund_reserves_remaining_balance(client):
+    admin, bob = _users(client)
+    order = _order(client, bob)
+    payment = _pay(client, bob, order["order_no"])
+    _succeed(client, payment, event_id="evt-pending-reserve")
+    with SessionLocal() as db:
+        pay = db.execute(select(Payment).where(
+            Payment.payment_no == payment["payment_no"])).scalar_one()
+        db.add(Refund(
+            refund_no="RFD-manual-pending", payment_id=pay.id, order_id=pay.order_id,
+            amount_cents=5000, currency=pay.currency, status="pending",
+            reason="人工挂起退款", provider=pay.provider, requested_by="test",
+        ))
+        db.commit()
+    r = client.post(f"{BASE}/commerce/payments/{payment['payment_no']}/refunds",
+                    json={"amount_cents": 6000, "reason": "应被 pending 占用"},
+                    headers=_auth(bob))
+    assert r.status_code == 409, r.text
+    assert r.json()["error"]["details"]["remaining_cents"] == 4900
+    r = client.post(f"{BASE}/commerce/payments/{payment['payment_no']}/refunds",
+                    json={"amount_cents": 4900, "reason": "剩余可退"}, headers=_auth(bob))
+    assert r.status_code == 201, r.text
+    with SessionLocal() as db:
+        assert db.execute(select(func.count(CommerceLedger.id)).where(
+            CommerceLedger.entry_type == "refund_succeeded")).scalar_one() == 1
+
+
+def test_refund_provider_exception_marks_failed_and_releases_balance(client, monkeypatch):
+    admin, bob = _users(client)
+    order = _order(client, bob)
+    payment = _pay(client, bob, order["order_no"])
+    _succeed(client, payment, event_id="evt-refund-error")
+    real_get_provider = commerce_service.get_provider
+
+    class FailingProvider:
+        name = "sandbox"
+
+        def refund(self, **kwargs):
+            raise RuntimeError("provider timeout")
+
+    monkeypatch.setattr(commerce_service, "get_provider", lambda name: FailingProvider())
+    r = client.post(f"{BASE}/commerce/payments/{payment['payment_no']}/refunds",
+                    json={"amount_cents": 3000, "reason": "渠道故障",
+                          "idempotency_key": "refund-provider-error"},
+                    headers=_auth(bob))
+    assert r.status_code == 502, r.text
+    assert r.json()["error"]["code"] == "REFUND_PROVIDER_ERROR"
+    with SessionLocal() as db:
+        refund = db.execute(select(Refund).where(
+            Refund.idempotency_key == "refund-provider-error")).scalar_one()
+        assert refund.status == "failed" and refund.failure_reason == "provider_error"
+        pay = db.execute(select(Payment).where(
+            Payment.payment_no == payment["payment_no"])).scalar_one()
+        assert pay.refunded_cents == 0
+        assert db.execute(select(func.count(CommerceLedger.id)).where(
+            CommerceLedger.entry_type == "refund_failed")).scalar_one() == 1
+        assert db.execute(select(func.count(CommerceLedger.id)).where(
+            CommerceLedger.entry_type == "refund_succeeded")).scalar_one() == 0
+    monkeypatch.setattr(commerce_service, "get_provider", real_get_provider)
+    r = client.post(f"{BASE}/commerce/payments/{payment['payment_no']}/refunds",
+                    json={"amount_cents": 3000, "reason": "重试",
+                          "idempotency_key": "refund-provider-retry"},
+                    headers=_auth(bob))
+    assert r.status_code == 201 and r.json()["status"] == "succeeded", r.text
+
+
+def test_reconciliation_detects_ledger_amount_tampering(client):
+    admin, bob = _users(client)
+    order = _order(client, bob)
+    payment = _pay(client, bob, order["order_no"])
+    _succeed(client, payment, event_id="evt-ledger-tamper")
+    with SessionLocal() as db:
+        row = db.execute(select(CommerceLedger).where(
+            CommerceLedger.entry_type == "payment_succeeded")).scalar_one()
+        row.amount_cents = 1
+        db.add(row)
+        db.commit()
+    report = client.get(f"{BASE}/commerce/admin/reconciliation", headers=_auth(admin)).json()
+    assert report["consistent"] is False
+    assert report["paid_ledger_mismatch"] is True
+    assert report["ledger_paid_cents"] == 1
+    assert report["paid_cents"] == 9900
+
+
+def test_paid_direct_subscribe_blocked_in_production(client, monkeypatch):
+    admin, bob = _users(client)
+    _order(client, bob)  # 触发默认套餐播种
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    r = client.post(f"{BASE}/billing/subscribe", json={"plan_code": "pro"},
+                    headers=_auth(bob))
+    assert r.status_code == 409, r.text
+    assert r.json()["error"]["code"] == "PAYMENT_REQUIRED"
+    # 免费套餐不涉及支付，仍可直接切换
+    r = client.post(f"{BASE}/billing/subscribe", json={"plan_code": "free"},
+                    headers=_auth(bob))
+    assert r.status_code == 200, r.text
+    # 试用期仍允许，但会到期，不能等同于付费开通
+    r = client.post(f"{BASE}/billing/trial", json={"plan_code": "pro"}, headers=_auth(bob))
+    assert r.status_code == 200 and r.json()["status"] == "trialing", r.text
+
+
+def test_sandbox_payment_disabled_in_production(client, monkeypatch):
+    admin, bob = _users(client)
+    monkeypatch.setattr(settings, "ENVIRONMENT", "production")
+    monkeypatch.setattr(settings, "ALLOW_SANDBOX_PAYMENTS", False)
+    providers = client.get(f"{BASE}/commerce/providers").json()
+    assert providers["providers"] == [] and providers["mode"] == "unavailable"
+    r = client.post(f"{BASE}/commerce/orders",
+                    json={"plan_code": "pro", "provider": "sandbox"},
+                    headers=_auth(bob))
+    assert r.status_code == 403, r.text
+    assert r.json()["error"]["code"] == "PAYMENT_PROVIDER_DISABLED"
+    monkeypatch.setattr(settings, "ALLOW_SANDBOX_PAYMENTS", True)
+    providers = client.get(f"{BASE}/commerce/providers").json()
+    assert providers["providers"] == ["sandbox"] and providers["mode"] == "sandbox"

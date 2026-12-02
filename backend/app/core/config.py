@@ -53,6 +53,9 @@ class Settings(BaseSettings):
 
     # 支付回调 HMAC 密钥：沙箱/模拟渠道同样必须验签；生产必须配置高强度随机值。
     PAYMENT_WEBHOOK_SECRET: str = ""
+    # 生产环境默认禁用 sandbox/mock 渠道，防止零成本伪造支付开通权益。
+    # 仅 staging/验收环境在明确知情时可临时设为 true；生产必须保持 false。
+    ALLOW_SANDBOX_PAYMENTS: bool = False
 
     # 生产环境首次管理员初始化令牌；未配置时生产环境拒绝首个用户注册，防止公网抢占管理员。
     BOOTSTRAP_ADMIN_TOKEN: str = ""

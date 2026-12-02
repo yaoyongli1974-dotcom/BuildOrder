@@ -151,20 +151,42 @@ REGISTRY: dict[str, PaymentProvider] = {
 }
 
 
+def sandbox_payments_allowed() -> bool:
+    """sandbox/mock 仅允许在非生产或显式放行的验收环境使用。"""
+    return settings.ENVIRONMENT != "production" or settings.ALLOW_SANDBOX_PAYMENTS
+
+
 def get_provider(name: str) -> PaymentProvider:
-    provider = REGISTRY.get((name or "").strip().lower())
+    normalized = (name or "").strip().lower()
+    provider = REGISTRY.get(normalized)
     if provider is None:
         err(400, "PAYMENT_PROVIDER_UNSUPPORTED", "不支持的支付渠道",
             {"supported": sorted(REGISTRY)})
-    if settings.ENVIRONMENT == "production" and name == "mock":
-        err(403, "PAYMENT_PROVIDER_DISABLED", "生产环境禁用模拟支付渠道")
+    if settings.ENVIRONMENT == "production":
+        if normalized == "mock":
+            err(403, "PAYMENT_PROVIDER_DISABLED", "生产环境禁用模拟支付渠道")
+        if normalized == "sandbox" and not settings.ALLOW_SANDBOX_PAYMENTS:
+            err(403, "PAYMENT_PROVIDER_DISABLED",
+                "生产环境禁用沙箱支付渠道；请接入真实商户渠道或显式设置 "
+                "ALLOW_SANDBOX_PAYMENTS=true 用于受控验收")
     return provider
 
 
 def supported_providers() -> list[str]:
     if settings.ENVIRONMENT == "production":
+        if not settings.ALLOW_SANDBOX_PAYMENTS:
+            return []
         return ["sandbox"]
     return sorted(REGISTRY)
+
+
+def payment_mode() -> str:
+    providers = supported_providers()
+    if not providers:
+        return "unavailable"
+    if any(p in ("sandbox", "mock") for p in providers):
+        return "sandbox"
+    return "live"
 
 
 def new_no(prefix: str) -> str:

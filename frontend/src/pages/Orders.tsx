@@ -68,6 +68,8 @@ export function OrdersPage() {
 
   const plans = useQuery({ queryKey: ['plans'], queryFn: () => billingApi.plans() });
   const providers = useQuery({ queryKey: ['payment-providers'], queryFn: () => commerceApi.providers() });
+  const availableProviders = providers.data?.providers ?? [];
+  const noProvider = Boolean(providers.data) && availableProviders.length === 0;
   const orders = useQuery({ queryKey: ['commerce-orders'], queryFn: () => commerceApi.orders() });
   const reconcile = useQuery({
     queryKey: ['commerce-reconciliation'],
@@ -111,7 +113,7 @@ export function OrdersPage() {
   });
 
   const pay = useMutation({
-    mutationFn: (order: Order) => commerceApi.createPayment(order.order_no, order.provider || 'sandbox'),
+    mutationFn: (order: Order) => commerceApi.createPayment(order.order_no, order.provider || ''),
     onSuccess: (payment) => {
       setLastPayment(payment);
       message.info('支付单已创建；权益只在渠道验签回调后开通');
@@ -197,16 +199,19 @@ export function OrdersPage() {
       <PageHeader
         title="订单与支付"
         subtitle="金额按整数分存储；支付成功状态以后端验签回调为准，前端展示不构成开通依据"
-        extra={<Button type="primary" icon={<ShoppingCartOutlined />}
-          onClick={() => { setOrderKey(newKey()); createForm.setFieldsValue({ quantity: 1, provider: 'sandbox' }); setCreateOpen(true); }}>
+        extra={<Button type="primary" icon={<ShoppingCartOutlined />} disabled={noProvider}
+          title={noProvider ? '当前环境未配置可用支付渠道' : undefined}
+          onClick={() => { setOrderKey(newKey()); createForm.setFieldsValue({ quantity: 1, provider: availableProviders[0] || '' }); setCreateOpen(true); }}>
           新建订单
         </Button>}
       />
 
       {providers.data && (
         <Alert
-          type="info" showIcon style={{ marginBottom: 16 }}
-          message={`当前支付渠道：${providers.data.providers.join(' / ')}（${providers.data.mode}）`}
+          type={noProvider ? 'warning' : 'info'} showIcon style={{ marginBottom: 16 }}
+          message={noProvider
+            ? '当前环境未配置可用支付渠道，已禁用新建订单'
+            : `当前支付渠道：${availableProviders.join(' / ')}（${providers.data.mode}）`}
           description={providers.data.note}
         />
       )}
@@ -280,7 +285,7 @@ export function OrdersPage() {
         onCancel={() => setCreateOpen(false)}
         onOk={() => createForm.validateFields().then((values) => create.mutate(values))}
       >
-        <Form form={createForm} layout="vertical" initialValues={{ quantity: 1, provider: 'sandbox' }}>
+        <Form form={createForm} layout="vertical" initialValues={{ quantity: 1, provider: availableProviders[0] || '' }}>
           <Form.Item name="plan_code" label="套餐" rules={[{ required: true, message: '请选择套餐' }]}>
             <Select placeholder="选择套餐" options={(plans.data || []).filter((p) => p.is_active).map((p) => ({
               value: p.code, label: `${p.name} · ${money(p.price_cents, p.currency)}${p.billing_period === 'monthly' ? ' / 月' : ''}`,
@@ -290,7 +295,7 @@ export function OrdersPage() {
             <InputNumber min={1} max={12} style={{ width: '100%' }} />
           </Form.Item>
           <Form.Item name="provider" label="支付渠道" rules={[{ required: true }]}>
-            <Select options={(providers.data?.providers || ['sandbox']).map((p) => ({ value: p, label: p }))} />
+            <Select options={availableProviders.map((p) => ({ value: p, label: p }))} />
           </Form.Item>
           <Alert type="warning" showIcon
             message="当前未配置真实商户账户，仅沙箱验证；不会产生真实扣款。" />

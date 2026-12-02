@@ -10,6 +10,7 @@ from sqlalchemy.orm import Session
 
 from app.core.audit import record_audit
 from app.core.base import utcnow
+from app.core.config import settings
 from app.core.errors import err
 from app.models.attachment import Attachment
 from app.models.document import Document
@@ -291,6 +292,12 @@ def _check_owner_permission(db: Session, user, organization_id: Optional[str]) -
 def subscribe(db: Session, user, plan_code: str, organization_id: Optional[str] = None,
               request=None, trial: bool = False) -> Subscription:
     plan = get_plan(db, plan_code)
+    # 生产环境付费套餐只能由已验签支付回调开通；直接订阅接口不得成为免费升级后门。
+    # 试用仍允许，但必须有明确试用期，不能借 trial 永久占用付费权益。
+    if (settings.ENVIRONMENT == "production" and not trial
+            and int(plan.price_cents or 0) > 0):
+        err(409, "PAYMENT_REQUIRED",
+            "生产环境付费套餐必须通过已完成支付的订单开通，直接订阅已禁用")
     _check_owner_permission(db, user, organization_id)
     sub = find_subscription(db, organization_id, user.id if not organization_id else None)
     now = utcnow()

@@ -14,7 +14,7 @@ from datetime import timedelta
 from typing import Any, Optional
 
 from fastapi import Request
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
@@ -388,6 +388,19 @@ def _payment_failed(db: Session, provider: PaymentProvider, env: WebhookEnvelope
             detail={"reason": env.reason[:200], "event_id": env.event_id})
 
 
+def _mark_refund_failed(db: Session, refund: Refund, reason: str) -> None:
+    """退款失败必须落状态与流水，避免永久悬挂在 pending 而占用可退余额。"""
+    if refund.status == "failed":
+        return
+    refund.status = "failed"
+    refund.failure_reason = (reason or "provider_declined")[:500]
+    refund.processed_at = utcnow()
+    db.add(refund)
+    _ledger(db, "refund_failed", 0, direction="out", order_id=refund.order_id,
+            payment_id=refund.payment_id, refund_id=refund.id,
+            detail={"refund_no": refund.refund_no, "reason": reason[:200]})
+
+
 def _settle_refund(db: Session, refund: Refund, *, provider_refund_no: str,
                    request: Request | None = None) -> None:
     if refund.status == "succeeded":
@@ -570,6 +583,13 @@ def request_refund(db: Session, user, payment_no: str, *, amount_cents: int,
         err(409, "PAYMENT_NOT_REFUNDABLE", "支付未完成，无法退款", {"status": payment.status})
     if type(amount_cents) is not int or amount_cents <= 0:
         err(422, "REFUND_AMOUNT_INVALID", "退款金额必须为正整数分")
+    # 对同一支付加行锁，串行化并发退款申请；否则两个请求会读到相同余额并各自通过校验。
+    # SQLite 忽略 FOR UPDATE，生产 PostgreSQL 上由真实行锁保证。
+    locked = _lock(db, Payment, payment.id)
+    if locked is not None:
+        payment = locked
+    if payment.status not in ("succeeded", "partially_refunded", "refunded"):
+        err(409, "PAYMENT_NOT_REFUNDABLE", "支付未完成，无法退款", {"status": payment.status})
     # 幂等判定必须先于余额检查：同一幂等键重放时余额可能已被前一次成功退款扣光。
     if idempotency_key:
         existing = db.execute(select(Refund).where(
@@ -578,10 +598,14 @@ def request_refund(db: Session, user, payment_no: str, *, amount_cents: int,
             if existing.payment_id != payment.id or existing.amount_cents != amount_cents:
                 err(409, "REFUND_IDEMPOTENCY_CONFLICT", "幂等键与退款内容不一致")
             return existing
-    remaining = int(payment.amount_cents) - int(payment.refunded_cents)
+    # 可退余额必须扣除 pending 退款，避免并发部分退款合计超过支付金额。
+    pending_cents = int(db.execute(select(func.coalesce(func.sum(Refund.amount_cents), 0)).where(
+        Refund.payment_id == payment.id, Refund.status == "pending")).scalar_one())
+    remaining = (int(payment.amount_cents) - int(payment.refunded_cents)
+                 - pending_cents)
     if amount_cents > remaining:
         err(409, "REFUND_EXCEEDS_PAID", "退款金额超出可退余额",
-            {"remaining_cents": remaining})
+            {"remaining_cents": max(remaining, 0)})
     provider = get_provider(payment.provider)
     refund_no = new_no("RFD")
     refund = Refund(
@@ -606,15 +630,25 @@ def request_refund(db: Session, user, payment_no: str, *, amount_cents: int,
         err(409, "REFUND_CONFLICT", "退款创建冲突，请重试")
     db.refresh(refund)
     # 沙箱适配器同步返回退款结果；同样通过幂等结算，不重复入账。
-    result = provider.refund(payment_no=payment.payment_no, refund_no=refund_no,
-                             amount_cents=amount_cents, reason=reason)
+    # 渠道异常必须落 failed + refund_failed 流水，并把错误返回给调用方；
+    # 同一幂等键的重放返回已记录结果，重试需使用新的幂等键。
+    try:
+        result = provider.refund(payment_no=payment.payment_no, refund_no=refund_no,
+                                 amount_cents=amount_cents, reason=reason)
+    except ApiError:
+        _mark_refund_failed(db, refund, "provider_error")
+        db.commit()
+        raise
+    except Exception:
+        _mark_refund_failed(db, refund, "provider_error")
+        db.commit()
+        err(502, "REFUND_PROVIDER_ERROR",
+            "退款渠道调用失败，已标记失败；请稍后使用新的幂等键重试")
     if result.status == "succeeded":
         _settle_refund(db, refund, provider_refund_no=result.provider_refund_no,
                        request=request)
     else:
-        refund.status = "failed"
-        refund.failure_reason = "provider_declined"
-        db.add(refund)
+        _mark_refund_failed(db, refund, result.status or "provider_declined")
     db.commit()
     db.refresh(refund)
     if request is not None:
@@ -724,7 +758,6 @@ def run_scheduled_tasks(db: Session) -> dict:
 # ---------- 对账 ----------
 
 def reconciliation_report(db: Session) -> dict:
-    from sqlalchemy import func
     orders = dict(db.execute(select(Order.status, func.count(Order.id)).group_by(
         Order.status)).all())
     payments = dict(db.execute(select(Payment.status, func.count(Payment.id)).group_by(
@@ -735,18 +768,38 @@ def reconciliation_report(db: Session) -> dict:
         Payment.status.in_(["succeeded", "refunded", "partially_refunded"]))).scalar_one())
     refund_sum = int(db.execute(select(func.coalesce(func.sum(Refund.amount_cents), 0)).where(
         Refund.status == "succeeded")).scalar_one())
+    ledger_paid_sum = int(db.execute(select(func.coalesce(
+        func.sum(CommerceLedger.amount_cents), 0)).where(
+        CommerceLedger.entry_type == "payment_succeeded")).scalar_one())
+    ledger_refund_sum = int(db.execute(select(func.coalesce(
+        func.sum(CommerceLedger.amount_cents), 0)).where(
+        CommerceLedger.entry_type == "refund_succeeded")).scalar_one())
     paid_orders_without_payment = db.execute(select(Order.id).where(
         Order.status == "paid", ~Order.id.in_(select(Payment.order_id).where(
             Payment.status == "succeeded")))).scalars().all()
     succeeded_without_order = db.execute(select(Payment.id).where(
         Payment.status == "succeeded", ~Payment.id.in_(select(CommerceLedger.payment_id).where(
             CommerceLedger.entry_type == "payment_succeeded")))).scalars().all()
+    succeeded_refunds_without_ledger = db.execute(select(Refund.id).where(
+        Refund.status == "succeeded", ~Refund.id.in_(select(CommerceLedger.refund_id).where(
+            CommerceLedger.entry_type == "refund_succeeded")))).scalars().all()
+    over_refunded_payments = db.execute(select(Payment.id).where(
+        Payment.refunded_cents > Payment.amount_cents)).scalars().all()
     return {
         "orders_by_status": orders, "payments_by_status": payments,
         "refunds_by_status": refunds,
         "paid_cents": paid_sum, "refunded_cents": refund_sum,
         "net_cents": paid_sum - refund_sum,
+        "ledger_paid_cents": ledger_paid_sum,
+        "ledger_refunded_cents": ledger_refund_sum,
+        "paid_ledger_mismatch": ledger_paid_sum != paid_sum,
+        "refund_ledger_mismatch": ledger_refund_sum != refund_sum,
         "paid_orders_without_payment": paid_orders_without_payment,
         "succeeded_payments_without_ledger": succeeded_without_order,
-        "consistent": not paid_orders_without_payment and not succeeded_without_order,
+        "succeeded_refunds_without_ledger": succeeded_refunds_without_ledger,
+        "over_refunded_payments": over_refunded_payments,
+        "consistent": not (paid_orders_without_payment or succeeded_without_order
+                           or succeeded_refunds_without_ledger or over_refunded_payments
+                           or ledger_paid_sum != paid_sum
+                           or ledger_refund_sum != refund_sum),
     }

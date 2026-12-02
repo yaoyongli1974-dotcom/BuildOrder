@@ -13,7 +13,7 @@ from app.schemas.commerce import (
     RefundCreateIn, RefundOut, SubscriptionActionIn,
 )
 from app.services import commerce_service
-from app.services.payment_adapters import supported_providers
+from app.services.payment_adapters import payment_mode, supported_providers
 
 router = APIRouter(prefix="/commerce", tags=["v1.5 商业交易"])
 
@@ -61,8 +61,14 @@ def list_order_payments(order_no: str, db: Session = Depends(get_db),
 # ---------- 支付 ----------
 @router.get("/providers", summary="可用支付渠道")
 def providers():
-    return {"providers": supported_providers(), "mode": "sandbox",
-            "note": "未配置真实商户账户；仅沙箱/模拟验证，权益只通过验签回调开通。"}
+    providers = supported_providers()
+    mode = payment_mode()
+    note = ("未配置真实商户账户；仅沙箱/模拟验证，权益只通过验签回调开通。"
+            if mode == "sandbox" else
+            "未配置可用支付渠道；生产环境不得使用沙箱支付开通权益。"
+            if mode == "unavailable" else
+            "已配置真实商户渠道，权益只通过验签回调开通。")
+    return {"providers": providers, "mode": mode, "note": note}
 
 
 @router.post("/orders/{order_no}/payments", response_model=PaymentOut, status_code=201,
