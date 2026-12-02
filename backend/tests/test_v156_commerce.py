@@ -7,7 +7,7 @@ from sqlalchemy import func, select
 
 from app.core.base import utcnow
 from app.core.database import SessionLocal
-from app.models.commerce import CommerceLedger, Payment, Refund
+from app.models.commerce import CommerceLedger, Order, Payment, Refund
 from app.models.product import Subscription
 from app.models.user import User
 from app.services import commerce_service
@@ -428,3 +428,63 @@ def test_monthly_budget_ignores_previous_month_calls(client):
                         headers=_auth(admin)).json()
     leaks = [f for f in detail["findings"] if f["finding_type"] == "ai_budget_leak"]
     assert not leaks, leaks
+
+
+def test_refund_before_payment_is_settled_after_payment(client):
+    """乱序回调：退款先到不得在未支付状态结算，支付成功后再结算并撤销权益。"""
+    from app.models.product import Subscription
+
+    admin, bob = _users(client)
+    order = _order(client, bob)
+    payment = _pay(client, bob, order["order_no"])
+    db = SessionLocal()
+    try:
+        row = db.execute(select(Payment).where(
+            Payment.payment_no == payment["payment_no"])).scalar_one()
+        refund = Refund(
+            refund_no="RF-LATE-1", payment_id=row.id, order_id=row.order_id,
+            amount_cents=row.amount_cents, status="pending", provider="sandbox",
+            provider_refund_no="prov-refund-late", requested_by="late-refund-test",
+        )
+        db.add(refund)
+        db.commit()
+        commerce_service._settle_refund(
+            db, refund, provider_refund_no="prov-refund-late")
+        db.commit()
+        db.refresh(refund)
+        db.refresh(row)
+        assert refund.status == "unknown"
+        assert refund.failure_reason == "payment_not_settled"
+        assert row.status == "pending"
+        assert row.refunded_cents == 0
+    finally:
+        db.close()
+
+    _succeed(client, payment, event_id="evt-late-pay")
+    db = SessionLocal()
+    try:
+        row = db.execute(select(Payment).where(
+            Payment.payment_no == payment["payment_no"])).scalar_one()
+        refund = db.execute(select(Refund).where(
+            Refund.refund_no == "RF-LATE-1")).scalar_one()
+        order_row = db.get(Order, row.order_id)
+        sub = db.execute(select(Subscription).where(
+            Subscription.user_id == order_row.user_id)).scalar_one_or_none()
+        assert row.status == "refunded"
+        assert row.refunded_cents == row.amount_cents
+        assert refund.status == "succeeded"
+        assert sub is not None and sub.status == "canceled"
+    finally:
+        db.close()
+
+    # 重复支付成功回调不得重复结算退款。
+    _succeed(client, payment, event_id="evt-late-pay-2")
+    db = SessionLocal()
+    try:
+        row = db.execute(select(Payment).where(
+            Payment.payment_no == payment["payment_no"])).scalar_one()
+        assert row.refunded_cents == row.amount_cents
+        assert db.execute(select(func.count(CommerceLedger.id)).where(
+            CommerceLedger.refund_id.is_not(None))).scalar_one() >= 2
+    finally:
+        db.close()

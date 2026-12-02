@@ -382,6 +382,8 @@ def _payment_succeeded(db: Session, provider: PaymentProvider, env: WebhookEnvel
     if env.amount_cents != payment.amount_cents or env.currency != payment.currency:
         err(409, "WEBHOOK_AMOUNT_MISMATCH", "回调金额与支付记录不一致")
     if payment.status in ("succeeded", "refunded", "partially_refunded"):
+        # 重复成功回调不重复开通权益，但可能还有“退款先到、支付后到”的待结算退款。
+        _settle_late_refunds(db, payment)
         return  # 重复成功回调：幂等，不重复开通
     if payment.status != "pending":
         err(409, "PAYMENT_STATE_CONFLICT", "支付状态不允许该回调", {"status": payment.status})
@@ -402,6 +404,7 @@ def _payment_succeeded(db: Session, provider: PaymentProvider, env: WebhookEnvel
         db.add(order)
     if order:
         _activate_subscription(db, order, payment, request)
+    _settle_late_refunds(db, payment)
     metrics.inc("payments_succeeded_total", {"provider": payment.provider})
 
 
@@ -461,6 +464,21 @@ def _settle_refund(db: Session, refund: Refund, *, provider_refund_no: str,
     payment = _lock(db, Payment, refund.payment_id)
     if payment is None:
         err(404, "PAYMENT_NOT_FOUND", "退款关联的支付记录不存在")
+    if payment.status not in ("succeeded", "partially_refunded", "refunded"):
+        # 乱序回调：渠道已退款成功但支付尚未本地入账。资金继续占用并保留渠道退款号，
+        # 待支付成功回调到达后再结算；不得在未支付状态下累加 refunded_cents。
+        refund.status = "unknown"
+        refund.failure_reason = "payment_not_settled"
+        if provider_refund_no:
+            refund.provider_refund_no = provider_refund_no
+        refund.processed_at = None
+        db.add(refund)
+        _ledger(db, "refund_unknown", 0, direction="out", order_id=refund.order_id,
+                payment_id=payment.id, refund_id=refund.id,
+                detail={"refund_no": refund.refund_no, "reason": "payment_not_settled"},
+                idempotency_key=f"refund_unknown:{refund.id}")
+        metrics.inc("refunds_total", {"status": "unknown"})
+        return
     amount = int(refund.amount_cents)
     if int(payment.refunded_cents) + amount > int(payment.amount_cents):
         err(409, "REFUND_EXCEEDS_PAID", "退款结算将超过支付金额，已阻止",
@@ -501,6 +519,19 @@ def _settle_refund(db: Session, refund: Refund, *, provider_refund_no: str,
     if request is not None:
         record_audit(db, request, "commerce.refund_settle", "refund", refund.id,
                      None, {"refund_no": refund.refund_no})
+
+
+def _settle_late_refunds(db: Session, payment: Payment) -> None:
+    """支付后到：结算渠道已成功但等待支付入账的退款。"""
+    rows = db.execute(select(Refund).where(
+        Refund.payment_id == payment.id,
+        Refund.status == "unknown",
+        Refund.failure_reason == "payment_not_settled",
+    ).with_for_update()).scalars().all()
+    for refund in rows:
+        _settle_refund(
+            db, refund,
+            provider_refund_no=refund.provider_refund_no or f"late:{refund.refund_no}")
 
 
 def _refund_succeeded(db: Session, provider: PaymentProvider, env: WebhookEnvelope,
