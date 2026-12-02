@@ -42,6 +42,18 @@ AUTOFILL_SOURCES = {
     "project.planned_end_date": "planned_end_date",
 }
 
+# v2.0 P3：计划/工序上下文自动填充白名单。只允许“事实性”字段，
+# 严禁自动写入施工日期、检测结果、验收结论、签名签章。
+AUTOFILL_EXTRA_KEYS = {
+    "plan.category_code",
+    "plan.category_name",
+    "plan.location_name",
+    "plan.code",
+    "plan.due_date",
+    "process.name",
+    "process.stage",
+}
+
 
 def project_info(project: Project, node: Optional[StructureNode] = None) -> dict:
     info = {
@@ -67,8 +79,10 @@ def project_info(project: Project, node: Optional[StructureNode] = None) -> dict
     return info
 
 
-def compute_autofill(project: Project, node: Optional[StructureNode], ver: TemplateVersion) -> dict:
+def compute_autofill(project: Project, node: Optional[StructureNode], ver: TemplateVersion,
+                     extra: Optional[dict] = None) -> dict:
     info = project_info(project, node)
+    extra = {k: v for k, v in (extra or {}).items() if k in AUTOFILL_EXTRA_KEYS}
     result: dict = {}
     for f in ver.field_schema.get("fields", []) or []:
         if not isinstance(f, dict):
@@ -77,7 +91,9 @@ def compute_autofill(project: Project, node: Optional[StructureNode], ver: Templ
         name = f.get("name") or f.get("key")
         if not name:
             continue
-        if isinstance(src, str) and src in AUTOFILL_SOURCES:
+        if isinstance(src, str) and src in AUTOFILL_EXTRA_KEYS and src in extra:
+            result[name] = extra[src]
+        elif isinstance(src, str) and src in AUTOFILL_SOURCES:
             result[name] = info[AUTOFILL_SOURCES[src]]
         elif src == "structure.unit_name":
             result[name] = info["unit_name"]
@@ -171,7 +187,7 @@ def _ensure_category(db: Session, project_id: str, category_id: Optional[str]):
 
 
 def create_document(db: Session, user, project: Project, data: DocumentCreate,
-                    request=None) -> tuple[Document, DocumentData]:
+                    request=None, autofill_extra: Optional[dict] = None) -> tuple[Document, DocumentData]:
     check_project_writable(project, user)
     from app.services.billing_service import check_feature
     check_feature(db, user, "max_documents", amount=1, project_id=project.id)
@@ -195,7 +211,7 @@ def create_document(db: Session, user, project: Project, data: DocumentCreate,
     # 事务首个写入语句，并持有到资料 INSERT 提交。
     db.rollback()
     organization_service.check_quota(db, project.organization_id, "documents")
-    computed = compute_autofill(project, node, ver)
+    computed = compute_autofill(project, node, ver, extra=autofill_extra)
     doc = Document(
         project_id=project.id, category_id=data.category_id,
         template_id=ver.template_id, template_version_id=ver.id,
@@ -497,6 +513,15 @@ def move_document(db: Session, user, doc: Document, data: MoveIn, request=None) 
 def delete_document(db: Session, user, doc: Document, request=None) -> None:
     project = db.get(Project, doc.project_id)
     check_project_writable(project, user)
+    blocking = db.execute(
+        select(func.count(DocumentRelation.id)).where(
+            DocumentRelation.to_document_id == doc.id,
+            DocumentRelation.required.is_(True),
+        )
+    ).scalar_one()
+    if blocking:
+        err(409, "DOCUMENT_RELATION_REQUIRED",
+            f"该资料被 {blocking} 条必填关联引用，请先解除关联或作废引用资料")
     dd = db.execute(select(DocumentData).where(DocumentData.document_id == doc.id)).scalar_one_or_none()
     record_audit(db, request, "document.delete", "document", doc.id, doc.project_id,
                  {"title": doc.title, "version": doc.version,

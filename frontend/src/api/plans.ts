@@ -144,5 +144,10 @@ export const plansApi = {
     request<PlanItem>(`/plan-items/${itemId}:waive`, { method: 'POST', body: { reason } }),
   summary: (planId: string) => request<PlanSummary>(`/plans/${planId}/summary`),
   changeLogs: (planId: string) => request<PlanChangeLog[]>(`/plans/${planId}/change-logs`),
+  createDocument: (planId: string, itemId: string, body?: { template_version_id?: string; title?: string }) =>
+    request<{ plan_id: string; item_id: string; document_id: string; title: string; status: string; document_status: string }>(
+      `/plans/${planId}/items/${itemId}:create-document`,
+      { method: 'POST', body: body ?? {} },
+    ),
   myTasks: () => request<MyTask[]>('/me/tasks'),
 };

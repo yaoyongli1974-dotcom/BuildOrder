@@ -477,3 +477,102 @@ def my_tasks(db: Session, user: User, *, status: str = "", project_id: str = "",
         }
         for item, project_name in rows
     ]
+
+
+# ---------------------------------------------------------------- 计划项 → 资料
+def create_document_from_item(db: Session, user: User, request: Request, plan_id: str,
+                              item_id: str, *, template_version_id: Optional[str] = None,
+                              title: Optional[str] = None) -> dict:
+    """由计划项生成资料，并把计划项、资料、变更日志串起来。
+
+    模板版本优先使用请求显式传入的版本；否则按计划项的 `template_code` 解析
+    该模板当前版本。生成后自动填充仅使用事实性字段（部位/目录/工序名），
+    不写施工日期、检测结果、验收结论或签名。
+    """
+    from app.models.document import Document
+    from app.models.template import Template, TemplateVersion
+    from app.schemas.document import DocumentCreate
+    from app.services import document_service
+    from app.services.template_service import get_active_version
+
+    plan = db.get(DocumentPlan, plan_id)
+    if not plan:
+        err(404, "PLAN_NOT_FOUND", "资料计划不存在")
+    project = check_project_access(db, user, plan.project_id, "editor")
+    check_project_writable(project, user)
+
+    item = db.get(DocumentPlanItem, item_id)
+    if not item or item.plan_id != plan.id:
+        err(404, "PLAN_ITEM_NOT_FOUND", "计划项不存在")
+    if item.document_id:
+        err(409, "PLAN_ITEM_HAS_DOCUMENT", "该计划项已生成资料")
+    if item.status in ("waived", "not_applicable"):
+        err(409, "PLAN_ITEM_NOT_ACTIONABLE", "已豁免或不适用的计划项不能再生成资料")
+
+    if template_version_id:
+        ver = get_active_version(db, template_version_id)
+    elif item.template_code:
+        tpl = db.execute(
+            select(Template).where(Template.template_code == item.template_code)
+        ).scalars().first()
+        ver = None
+        if tpl and tpl.current_version:
+            ver = db.execute(
+                select(TemplateVersion).where(
+                    TemplateVersion.template_id == tpl.id,
+                    TemplateVersion.version == tpl.current_version,
+                )
+            ).scalars().first()
+        if not ver:
+            err(422, "TEMPLATE_VERSION_REQUIRED",
+                "计划项未绑定可用的模板版本，请先选择模板")
+    else:
+        err(422, "TEMPLATE_VERSION_REQUIRED", "生成资料必须指定模板版本")
+
+    process = db.get(ConstructionProcess, item.process_id) if item.process_id else None
+    extra = {
+        "plan.category_code": item.category_code,
+        "plan.category_name": item.category_name,
+        "plan.location_name": item.location_name,
+        "plan.code": plan.code,
+        "process.name": process.name if process else "",
+        "process.stage": process.stage if process else "",
+    }
+    if title and title.strip():
+        title = title.strip()
+    else:
+        title = item.category_name or item.category_code
+        if item.location_name:
+            title = f"{title}（{item.location_name}）"
+
+    doc, _data = document_service.create_document(
+        db, user, project,
+        DocumentCreate(category_id=item.category_id, template_version_id=ver.id,
+                       title=title[:255], structure_node_id=item.structure_node_id),
+        request=request, autofill_extra=extra,
+    )
+
+    before = {"status": item.status, "document_id": None}
+    item.document_id = doc.id
+    item.status = "in_progress"
+    doc.plan_item_id = item.id
+    db.add(item)
+    db.add(doc)
+    db.add(PlanChangeLog(plan_id=plan.id, item_id=item.id, action="update",
+                         reason="由计划项生成资料",
+                         before=before,
+                         after={"status": item.status, "document_id": doc.id},
+                         actor_id=user.id))
+    record_audit(db, request, "plan.item.create_document", "document_plan_item", item.id,
+                 plan.project_id, {"plan_id": plan.id, "document_id": doc.id})
+    db.commit()
+    db.refresh(item)
+    db.refresh(doc)
+    return {
+        "plan_id": plan.id,
+        "item_id": item.id,
+        "document_id": doc.id,
+        "title": doc.title,
+        "status": item.status,
+        "document_status": doc.status,
+    }

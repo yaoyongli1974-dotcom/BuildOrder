@@ -1,7 +1,7 @@
 from datetime import datetime
 from typing import Optional
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
+from sqlalchemy import Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base import TimestampMixin, UUIDPkMixin, utcnow
@@ -37,6 +37,8 @@ class Document(UUIDPkMixin, TimestampMixin, Base):
     template_id: Mapped[str] = mapped_column(String(36), ForeignKey("templates.id", ondelete="RESTRICT"), nullable=False, index=True)
     template_version_id: Mapped[str] = mapped_column(String(36), ForeignKey("template_versions.id", ondelete="RESTRICT"), nullable=False)
     structure_node_id: Mapped[Optional[str]] = mapped_column(String(36), ForeignKey("project_structure_nodes.id", ondelete="SET NULL"), nullable=True)
+    # v2.0 P3：由资料计划项生成的资料回指（NULL = 计划外/手工资料）
+    plan_item_id: Mapped[Optional[str]] = mapped_column(String(36), nullable=True, index=True)
     title: Mapped[str] = mapped_column(String(255), nullable=False, index=True)
     code: Mapped[str] = mapped_column(String(100), nullable=False, default="", index=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft", index=True)  # draft | editing | completed | archived
@@ -79,12 +81,26 @@ class DocumentVersion(UUIDPkMixin, TimestampMixin, Base):
     created_by: Mapped[str] = mapped_column(String(36), nullable=False)
 
 
+RELATION_CODES = ("basis", "supports", "summarizes", "attachment", "prerequisite", "corrects", "copy")
+# 参与「先后/依据」环检测的编码
+ORDERED_RELATION_CODES = ("basis", "supports", "summarizes", "prerequisite")
+
+
 class DocumentRelation(UUIDPkMixin, TimestampMixin, Base):
     __tablename__ = "document_relations"
+    __table_args__ = (
+        Index("ix_relation_from_code", "from_document_id", "relation_code"),
+        Index("ix_relation_to_code", "to_document_id", "relation_code"),
+    )
 
     from_document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
     to_document_id: Mapped[str] = mapped_column(String(36), ForeignKey("documents.id", ondelete="CASCADE"), nullable=False, index=True)
     relation_type: Mapped[str] = mapped_column(String(30), nullable=False, default="copy")
+    # v2.0 P3：业务语义关联（历史 copy 关系已回填 relation_code='copy'）
+    relation_code: Mapped[str] = mapped_column(String(30), nullable=False, default="")
+    required: Mapped[bool] = mapped_column(Boolean, nullable=False, default=False)
+    meta: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    created_by: Mapped[str] = mapped_column(String(36), nullable=False, default="")
 
 
 class DocumentMigration(UUIDPkMixin, TimestampMixin, Base):

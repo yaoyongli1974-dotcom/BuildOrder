@@ -9,6 +9,7 @@ from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.core.errors import err
 from app.models.document import Document, DocumentCategory, DocumentVersion
+from app.models.structure import StructureNode
 from app.schemas.common import MessageOut, Page
 from app.schemas.migration import MigrationOut, MigrationPreviewIn, MigrationRunIn
 from app.schemas.document import (
@@ -164,11 +165,15 @@ def patch_document(document_id: str, payload: dict, request: Request,
                 "server_updated_at": doc.updated_at.isoformat() if doc.updated_at else None,
                 "document": {"title": doc.title, "code": doc.code, "status": doc.status},
             })
-    allowed = {"title", "code", "status"}
+    allowed = {"title", "code", "status", "structure_node_id"}
     for k, v in payload.items():
         if k in allowed:
             if k == "status" and v not in {"draft", "editing", "completed", "archived"}:
                 err(422, "INVALID_STATUS", "无效的资料状态")
+            if k == "structure_node_id" and v:
+                node = db.get(StructureNode, v)
+                if not node or node.project_id != doc.project_id:
+                    err(400, "INVALID_STRUCTURE_NODE", "结构节点不属于该项目")
             setattr(doc, k, v)
     doc.updated_by = user.id
     doc.version += 1

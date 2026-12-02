@@ -82,7 +82,7 @@ export const documentsApi = {
 
   get: (id: string) => request<DocumentDetail>(`/documents/${id}`),
 
-  patch: (id: string, payload: { title?: string; code?: string; status?: string }) =>
+  patch: (id: string, payload: { title?: string; code?: string; status?: string; structure_node_id?: string | null }) =>
     request<DocumentMeta>(`/documents/${id}`, { method: 'PATCH', body: payload }),
 
   remove: (id: string) => request<{ message: string }>(`/documents/${id}`, { method: 'DELETE' }),

@@ -5,7 +5,7 @@ import {
   Space, Statistic, Table, Tabs, Tag, Typography, message,
 } from 'antd';
 import { PlusOutlined, ReloadOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { useParams } from 'react-router-dom';
+import { useNavigate, useParams } from 'react-router-dom';
 import type { Dayjs } from 'dayjs';
 import {
   plansApi, type PlanGenerateResult, type PlanItem, type PlanRecord,
@@ -45,6 +45,7 @@ export default function PlanCenterPage() {
   const [preview, setPreview] = useState<PlanGenerateResult | null>(null);
   const [activePlanId, setActivePlanId] = useState<string>();
   const [editingItem, setEditingItem] = useState<PlanItem | null>(null);
+  const [creatingItem, setCreatingItem] = useState<string | null>(null);
   const [waiveItem, setWaiveItem] = useState<PlanItem | null>(null);
   const [genForm] = Form.useForm();
   const [itemForm] = Form.useForm();
@@ -110,6 +111,25 @@ export default function PlanCenterPage() {
     qc.invalidateQueries({ queryKey: ['plan-items', planId] });
     qc.invalidateQueries({ queryKey: ['plan-summary', planId] });
     qc.invalidateQueries({ queryKey: ['plan-logs', planId] });
+  };
+
+  const navigate = useNavigate();
+
+  const createDoc = useMutation({
+    mutationFn: (itemId: string) => plansApi.createDocument(planId!, itemId),
+    onMutate: (itemId) => setCreatingItem(itemId),
+    onSuccess: (doc) => {
+      message.success('资料已生成');
+      refreshAll();
+      navigate(`/documents/${doc.document_id}/edit`);
+    },
+    onError: (e) => message.error(getErrorMessage(e)),
+    onSettled: () => setCreatingItem(null),
+  });
+
+  const handleCreateDocument = (item: PlanItem) => {
+    if (!planId) return;
+    createDoc.mutate(item.id);
   };
 
   const generate = useMutation({
@@ -274,6 +294,10 @@ export default function PlanCenterPage() {
                               }}>调整</Button>
                               {record.status !== 'waived' && (
                                 <Button size="small" type="link" onClick={() => setWaiveItem(record)}>豁免</Button>
+                              )}
+                              {!record.document_id && record.status !== 'waived' && record.status !== 'not_applicable' && (
+                                <Button size="small" type="link" loading={creatingItem === record.id}
+                                  onClick={() => handleCreateDocument(record)}>编制</Button>
                               )}
                             </Space>
                           ),

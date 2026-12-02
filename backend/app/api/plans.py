@@ -7,8 +7,8 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.schemas.plan import (
-    ChangeLogOut, PlanGenerateIn, PlanGenerateOut, PlanItemOut, PlanItemPatch, PlanOut,
-    PlanSummaryOut, PlanWaiveIn, TaskOut,
+    ChangeLogOut, PlanGenerateIn, PlanGenerateOut, PlanItemDocumentIn, PlanItemDocumentOut,
+    PlanItemOut, PlanItemPatch, PlanOut, PlanSummaryOut, PlanWaiveIn, TaskOut,
 )
 from app.services import plan_service
 
@@ -72,3 +72,17 @@ def change_logs(plan_id: str, db: Session = Depends(get_db), user=Depends(get_cu
 def my_tasks(status: str = "", project_id: str = "", overdue: bool = False,
              db: Session = Depends(get_db), user=Depends(get_current_user)):
     return plan_service.my_tasks(db, user, status=status, project_id=project_id, overdue=overdue)
+
+
+@router.post("/plans/{plan_id}/items/{item_id}:create-document",
+             response_model=PlanItemDocumentOut, status_code=201,
+             summary="由计划项生成资料（一键编制）")
+def create_document_from_item(plan_id: str, item_id: str, request: Request,
+                              payload: Optional[PlanItemDocumentIn] = None,
+                              db: Session = Depends(get_db),
+                              user=Depends(get_current_user)):
+    body = payload or PlanItemDocumentIn()
+    return plan_service.create_document_from_item(
+        db, user, request, plan_id, item_id,
+        template_version_id=body.template_version_id, title=body.title,
+    )

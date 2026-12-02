@@ -24,6 +24,7 @@ import {
   SaveOutlined,
   UndoOutlined,
   UnderlineOutlined,
+  LinkOutlined,
 } from '@ant-design/icons';
 import { useNavigate, useParams } from 'react-router-dom';
 import { documentsApi, categoriesApi } from '../api/documents';
@@ -971,6 +972,7 @@ export function DocumentEditorPage() {
             <Button size="small" icon={<CopyOutlined />} onClick={() => setCopyOpen(true)}>复制</Button>
             <Button size="small" icon={<PaperClipOutlined />} onClick={() => navigate(`/documents/${id}/attachments`)}>附件</Button>
             <Button size="small" onClick={() => navigate(`/documents/${id}/versions`)}>版本历史</Button>
+            <Button size="small" icon={<LinkOutlined />} onClick={() => navigate(`/documents/${id}/relations`)}>关联资料</Button>
           </Space>
         }
       />

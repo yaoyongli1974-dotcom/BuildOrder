@@ -149,3 +149,19 @@ class TaskOut(BaseModel):
     due_date: Optional[date]
     required_qty: int
     overdue: bool = False
+
+
+class PlanItemDocumentIn(BaseModel):
+    """由计划项生成资料：可显式指定模板版本，否则按计划项模板编码取当前发布版本。"""
+
+    template_version_id: Optional[str] = None
+    title: Optional[str] = Field(default=None, max_length=255)
+
+
+class PlanItemDocumentOut(BaseModel):
+    plan_id: str
+    item_id: str
+    document_id: str
+    title: str
+    status: str
+    document_status: str

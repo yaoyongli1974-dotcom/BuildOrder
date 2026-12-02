@@ -19,6 +19,7 @@ import {
   TagsOutlined,
   TeamOutlined,
   UserOutlined,
+  SafetyOutlined,
 } from '@ant-design/icons';
 import { Link, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { authApi } from '../api/auth';
@@ -61,6 +62,7 @@ export const PROJECT_NAV_ITEMS: NavItem[] = [
   { key: 'structure', icon: <AppstoreOutlined />, label: '工程结构', path: '/structure' },
   { key: 'processes', icon: <ScheduleOutlined />, label: '施工工序', path: '/processes' },
   { key: 'plan', icon: <ProfileOutlined />, label: '资料计划', path: '/plan' },
+  { key: 'completeness', icon: <SafetyOutlined />, label: '完整性检查', path: '/completeness' },
   { key: 'migration-jobs', icon: <DatabaseOutlined />, label: '批量迁移', path: '/migration-jobs' },
   { key: 'members', icon: <TeamOutlined />, label: '成员权限', path: '/members' },
   { key: 'audit', icon: <AuditOutlined />, label: '操作审计', path: '/audit' },
