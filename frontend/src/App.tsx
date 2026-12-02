@@ -48,6 +48,8 @@ const ArchivePage = lazy(() => import('./pages/Archive'));
 const QualityRecordsPage = lazy(() => import('./pages/QualityRecords'));
 const ApprovalsPage = lazy(() => import('./pages/Approvals'));
 const DocumentApprovalsPage = lazy(() => import('./pages/DocumentApprovals'));
+const AssistPage = lazy(() => import('./pages/Assist'));
+const PortfolioPage = lazy(() => import('./pages/Portfolio'));
 
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
@@ -139,6 +141,8 @@ export function AppRoutes() {
           <Route path="projects/:id/completeness" element={<CompletenessPage />} />
           <Route path="projects/:id/ledger" element={<LedgerPage />} />
           <Route path="projects/:id/archive" element={<ArchivePage />} />
+          <Route path="projects/:id/assist" element={<AssistPage />} />
+          <Route path="portfolio" element={<PortfolioPage />} />
           <Route path="projects/:id/quality-records" element={<QualityRecordsPage />} />
           <Route path="projects/:id/migration-jobs" element={<MigrationJobsPage />} />
           <Route path="documents/:id/approvals" element={<DocumentApprovalsPage />} />

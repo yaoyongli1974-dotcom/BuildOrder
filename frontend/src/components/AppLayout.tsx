@@ -1,6 +1,7 @@
 import { useMemo, useState } from 'react';
 import { Avatar, Button, Dropdown, Layout, Menu, Typography, message } from 'antd';
 import {
+  ApartmentOutlined,
   AppstoreOutlined,
   AuditOutlined,
   BarChartOutlined,
@@ -14,6 +15,7 @@ import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   ProfileOutlined,
+  RobotOutlined,
   ScheduleOutlined,
   SettingOutlined,
   ShoppingCartOutlined,
@@ -42,6 +44,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { key: 'dashboard', icon: <AppstoreOutlined />, label: '工作台', path: '/' },
   { key: 'projects', icon: <DatabaseOutlined />, label: '工程项目', path: '/projects' },
+  { key: 'portfolio', icon: <ApartmentOutlined />, label: '多项目视图', path: '/portfolio' },
   { key: 'standards', icon: <SafetyCertificateOutlined />, label: '标准规范', path: '/standards' },
   { key: 'templates', icon: <BookOutlined />, label: '资料模板', path: '/templates' },
   { key: 'catalogs', icon: <TagsOutlined />, label: '资料目录', path: '/catalogs' },
@@ -67,6 +70,7 @@ export const PROJECT_NAV_ITEMS: NavItem[] = [
   { key: 'completeness', icon: <SafetyOutlined />, label: '完整性检查', path: '/completeness' },
   { key: 'ledger', icon: <ProfileOutlined />, label: '资料台账', path: '/ledger' },
   { key: 'archive', icon: <InboxOutlined />, label: '组卷归档', path: '/archive' },
+  { key: 'assist', icon: <RobotOutlined />, label: 'AI 辅助', path: '/assist' },
   { key: 'quality-records', icon: <SafetyCertificateOutlined />, label: '质量验收', path: '/quality-records' },
   { key: 'migration-jobs', icon: <DatabaseOutlined />, label: '批量迁移', path: '/migration-jobs' },
   { key: 'members', icon: <TeamOutlined />, label: '成员权限', path: '/members' },
@@ -87,6 +91,7 @@ export function AppLayout() {
       return `project:${sub}`;
     }
     if (location.pathname.startsWith('/projects')) return 'projects';
+    if (location.pathname.startsWith('/portfolio')) return 'portfolio';
     if (location.pathname.startsWith('/standards')) return 'standards';
     if (location.pathname.startsWith('/templates')) return 'templates';
     if (location.pathname.startsWith('/reviews')) return 'reviews';
