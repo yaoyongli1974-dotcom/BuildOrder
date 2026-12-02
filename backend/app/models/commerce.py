@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Optional
 
 from sqlalchemy import (
-    DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
+    DateTime, ForeignKey, Index, Integer, String, Text,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -23,19 +23,19 @@ WEBHOOK_STATES = {"received", "processed", "ignored", "failed", "rejected"}
 class Order(UUIDPkMixin, TimestampMixin, Base):
     __tablename__ = "orders"
     __table_args__ = (
-        UniqueConstraint("order_no", name="uq_order_no"),
-        UniqueConstraint("idempotency_key", name="uq_order_idempotency"),
+        Index("uq_order_no", "order_no", unique=True),
+        Index("uq_order_idempotency", "idempotency_key", unique=True),
         Index("ix_order_buyer_status", "user_id", "status"),
         Index("ix_order_org_status", "organization_id", "status"),
     )
 
     order_no: Mapped[str] = mapped_column(String(40), nullable=False)
     user_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
+        String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False)
     organization_id: Mapped[Optional[str]] = mapped_column(
         String(36), ForeignKey("organizations.id", ondelete="CASCADE"), nullable=True)
-    plan_code: Mapped[str] = mapped_column(String(40), nullable=False, index=True)
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
+    plan_code: Mapped[str] = mapped_column(String(40), nullable=False)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
     subtotal_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     discount_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -54,7 +54,7 @@ class OrderItem(UUIDPkMixin, TimestampMixin, Base):
     __table_args__ = (Index("ix_order_item_order", "order_id"),)
 
     order_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True)
+        String(36), ForeignKey("orders.id", ondelete="CASCADE"), nullable=False)
     plan_code: Mapped[str] = mapped_column(String(40), nullable=False)
     plan_name: Mapped[str] = mapped_column(String(100), nullable=False, default="")
     quantity: Mapped[int] = mapped_column(Integer, nullable=False, default=1)
@@ -67,19 +67,19 @@ class OrderItem(UUIDPkMixin, TimestampMixin, Base):
 class Payment(UUIDPkMixin, TimestampMixin, Base):
     __tablename__ = "payments"
     __table_args__ = (
-        UniqueConstraint("payment_no", name="uq_payment_no"),
-        UniqueConstraint("idempotency_key", name="uq_payment_idempotency"),
-        UniqueConstraint("provider", "provider_payment_no", name="uq_payment_provider_no"),
+        Index("uq_payment_no", "payment_no", unique=True),
+        Index("uq_payment_idempotency", "idempotency_key", unique=True),
+        Index("uq_payment_provider_no", "provider", "provider_payment_no", unique=True),
         Index("ix_payment_order", "order_id"),
         Index("ix_payment_status", "status"),
     )
 
     payment_no: Mapped[str] = mapped_column(String(40), nullable=False)
     order_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("orders.id", ondelete="CASCADE"), nullable=False, index=True)
+        String(36), ForeignKey("orders.id", ondelete="CASCADE"), nullable=False)
     provider: Mapped[str] = mapped_column(String(40), nullable=False, default="sandbox")
     provider_payment_no: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
-    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending", index=True)
+    status: Mapped[str] = mapped_column(String(20), nullable=False, default="pending")
     amount_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
     refunded_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
@@ -93,15 +93,15 @@ class Payment(UUIDPkMixin, TimestampMixin, Base):
 class Refund(UUIDPkMixin, TimestampMixin, Base):
     __tablename__ = "refunds"
     __table_args__ = (
-        UniqueConstraint("refund_no", name="uq_refund_no"),
-        UniqueConstraint("idempotency_key", name="uq_refund_idempotency"),
-        UniqueConstraint("provider", "provider_refund_no", name="uq_refund_provider_no"),
+        Index("uq_refund_no", "refund_no", unique=True),
+        Index("uq_refund_idempotency", "idempotency_key", unique=True),
+        Index("uq_refund_provider_no", "provider", "provider_refund_no", unique=True),
         Index("ix_refund_payment", "payment_id"),
     )
 
     refund_no: Mapped[str] = mapped_column(String(40), nullable=False)
     payment_id: Mapped[str] = mapped_column(
-        String(36), ForeignKey("payments.id", ondelete="CASCADE"), nullable=False, index=True)
+        String(36), ForeignKey("payments.id", ondelete="CASCADE"), nullable=False)
     order_id: Mapped[str] = mapped_column(String(36), nullable=False, index=True)
     amount_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")
@@ -122,7 +122,7 @@ class PaymentWebhookEvent(UUIDPkMixin, Base):
 
     __tablename__ = "payment_webhook_events"
     __table_args__ = (
-        UniqueConstraint("provider", "event_id", name="uq_webhook_provider_event"),
+        Index("uq_webhook_provider_event", "provider", "event_id", unique=True),
         Index("ix_webhook_status", "status"),
     )
 

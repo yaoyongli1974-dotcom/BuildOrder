@@ -10,7 +10,8 @@ TMP="$(mktemp -d /tmp/zhuxu-restore-drill.XXXXXX)"
 trap 'rm -rf "$TMP"' EXIT
 
 mkdir -p "$TMP/scripts" "$TMP/backend/uploads"
-cp "$HERE/backup.sh" "$HERE/restore.sh" "$HERE/_env.py" "$TMP/scripts/"
+cp "$HERE/backup.sh" "$HERE/backup_s3.sh" "$HERE/backup_verify.py" \
+   "$HERE/restore.sh" "$HERE/_env.py" "$TMP/scripts/"
 export DATABASE_URL="sqlite:///./drill.db"
 export UPLOAD_DIR="./uploads"
 

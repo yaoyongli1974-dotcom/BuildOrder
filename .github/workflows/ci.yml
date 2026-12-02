@@ -211,7 +211,7 @@ jobs:
           name: dr-tests-${{ github.sha }}
           path: |
             /tmp/dr-pytest.log
-            ../backups
+            ${{ github.workspace }}/backups
           if-no-files-found: warn
 
   templates:

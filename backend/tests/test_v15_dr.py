@@ -320,10 +320,22 @@ def test_postgres_backup_verify_and_restore(tmp_path):
 def test_compose_backup_profile_is_valid():
     env = os.environ.copy()
     env.update({"POSTGRES_PASSWORD": "drill_password", "CORS_ORIGINS": "https://example.test"})
-    result = subprocess.run(
-        ["docker", "compose", "--profile", "backup", "-f",
-         str(REPO_ROOT / "deployment" / "docker-compose.yml"), "config"],
-        cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=120)
+    # compose 的 backend env_file 指向仓库根 .env。CI 工作树默认没有该文件，
+    # 此处仅临时创建最小配置并在结束后清理，避免把环境缺失误判为编排错误。
+    env_path = REPO_ROOT / ".env"
+    created = not env_path.exists()
+    if created:
+        env_path.write_text(
+            "POSTGRES_PASSWORD=drill_password\nCORS_ORIGINS=https://example.test\n",
+            encoding="utf-8")
+    try:
+        result = subprocess.run(
+            ["docker", "compose", "--profile", "backup", "-f",
+             str(REPO_ROOT / "deployment" / "docker-compose.yml"), "config"],
+            cwd=REPO_ROOT, env=env, capture_output=True, text=True, timeout=120)
+    finally:
+        if created:
+            env_path.unlink(missing_ok=True)
     assert result.returncode == 0, result.stderr
     assert "backup:" in result.stdout and "BACKUP_STATUS_FILE" in result.stdout
 
