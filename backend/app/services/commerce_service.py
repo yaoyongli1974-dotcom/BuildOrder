@@ -19,6 +19,7 @@ from sqlalchemy import func, select, update
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
+from app.core import metrics
 from app.core.audit import record_audit
 from app.core.base import utcnow
 from app.core.errors import ApiError, err
@@ -401,6 +402,7 @@ def _payment_succeeded(db: Session, provider: PaymentProvider, env: WebhookEnvel
         db.add(order)
     if order:
         _activate_subscription(db, order, payment, request)
+    metrics.inc("payments_succeeded_total", {"provider": payment.provider})
 
 
 def _payment_failed(db: Session, provider: PaymentProvider, env: WebhookEnvelope) -> None:
@@ -430,6 +432,7 @@ def _mark_refund_failed(db: Session, refund: Refund, reason: str) -> None:
             payment_id=refund.payment_id, refund_id=refund.id,
             detail={"refund_no": refund.refund_no, "reason": reason[:200]},
             idempotency_key=f"refund_failed:{refund.id}")
+    metrics.inc("refunds_total", {"status": "failed"})
 
 
 def _mark_refund_unknown(db: Session, refund: Refund, reason: str) -> None:
@@ -444,6 +447,7 @@ def _mark_refund_unknown(db: Session, refund: Refund, reason: str) -> None:
             payment_id=refund.payment_id, refund_id=refund.id,
             detail={"refund_no": refund.refund_no, "reason": reason[:200]},
             idempotency_key=f"refund_unknown:{refund.id}")
+    metrics.inc("refunds_total", {"status": "unknown"})
 
 
 def _settle_refund(db: Session, refund: Refund, *, provider_refund_no: str,
@@ -468,6 +472,7 @@ def _settle_refund(db: Session, refund: Refund, *, provider_refund_no: str,
     refund.processed_at = utcnow()
     db.add(refund)
     payment.refunded_cents = int(payment.refunded_cents) + amount
+    metrics.inc("refunds_total", {"status": "succeeded"})
     payment.status = ("refunded" if payment.refunded_cents >= payment.amount_cents
                       else "partially_refunded")
     db.add(payment)
@@ -1141,6 +1146,8 @@ def run_reconciliation(db: Session, *, trigger: str = "manual", auto_fix: bool =
         run.cursor = ""
         db.add(run)
         db.commit()
+        metrics.inc("reconciliation_runs_total", {"status": "completed"})
+        metrics.gauge("reconciliation_manual_findings", int(run.manual_count or 0))
     except Exception as exc:
         db.rollback()
         run = db.get(ReconciliationRun, run.id)
@@ -1150,6 +1157,7 @@ def run_reconciliation(db: Session, *, trigger: str = "manual", auto_fix: bool =
             run.finished_at = utcnow()
             db.add(run)
             db.commit()
+            metrics.inc("reconciliation_runs_total", {"status": "failed"})
         raise
     db.refresh(run)
     return run

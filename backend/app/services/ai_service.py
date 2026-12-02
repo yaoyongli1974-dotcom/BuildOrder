@@ -19,6 +19,7 @@ from sqlalchemy.orm import Session
 
 from app.core.audit import record_audit
 from app.core.base import utcnow
+from app.core import metrics
 from app.core.errors import err
 from app.models.ai_billing import AiCall
 from app.models.ai_governance import StandardClause
@@ -152,14 +153,22 @@ def _run_provider(db: Session, user, project: Project, doc: Document,
             result = adapters.ProviderResult(suggestions=provider.suggest(context))
     except adapters.ProviderUnknown as exc:
         billing.mark_unknown(db, call, error_type=type(exc).__name__)
+        metrics.inc("ai_calls_total", {"provider": provider.name, "status": "unknown"})
         raise
     except Exception as exc:
         billing.release_call(db, call, status="failed", error_type=type(exc).__name__)
+        metrics.inc("ai_calls_total", {"provider": provider.name, "status": "failed"})
         raise
     billing.settle_success(db, call, usage=result.usage, result_summary={
         "attempts": result.attempts, "provider_request_id": result.provider_request_id,
         "latency_ms": result.latency_ms,
     })
+    labels = {"provider": provider.name, "model": str(model)[:60]}
+    metrics.inc("ai_calls_total", {**labels, "status": "succeeded"})
+    metrics.inc("ai_tokens_total", {**labels, "direction": "input"}, call.input_tokens)
+    metrics.inc("ai_tokens_total", {**labels, "direction": "output"}, call.output_tokens)
+    metrics.inc("ai_cost_micros_total", labels, call.billed_cost_micros)
+    metrics.observe("ai_call_latency_seconds", max(call.latency_ms, 0) / 1000.0, labels)
     return call, result
 
 
