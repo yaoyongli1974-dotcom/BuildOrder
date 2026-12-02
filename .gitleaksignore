@@ -1,0 +1,4 @@
+# 误报：CI 中用于验证“缺少 CORS_ORIGINS 必须 fail-closed”的临时 env 样例。
+# 该值只存在于 CI 的 /tmp 探针文件，提交 991de02 已改为非密钥占位符；
+# 保留指纹仅用于让历史提交扫描通过。
+991de02296278f5f3010488cc73eb29f926b6f2d:.github/workflows/ci.yml:generic-api-key:512
