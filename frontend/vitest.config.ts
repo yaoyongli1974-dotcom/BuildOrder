@@ -9,5 +9,6 @@ export default defineConfig({
     setupFiles: ['./tests/setup.ts'],
     css: false,
     restoreMocks: true,
+    exclude: ['e2e/**', 'node_modules/**', 'dist/**', 'playwright-report/**', 'test-results/**'],
   },
 });
