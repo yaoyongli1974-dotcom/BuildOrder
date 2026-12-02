@@ -55,3 +55,9 @@
 | 旧目录模板应用行为不变 | ✅ 测试覆盖 `required_qty is None` |
 | 全量后端测试通过 | ✅ 201 passed |
 | 前端 typecheck/lint/单测通过 | ✅ 97 passed |
+
+## 后续补全（见 21-phase1-catalog-package.md）
+
+- 已补：陕西房建目录包骨架 `CT-SN-FJ-2025`（114 节点）、目录发布强制关联标准（地区目录）、目录模板地区/专业/标准 API 与前端表单。
+- 已补：`backend/tests/test_v2_catalog_package.py`（6 用例）；全量后端 207 passed / 12 skipped。
+- 仍缺：全分部分项铺开、模板绑定、条文关联、标准原文核验、标准变更影响分析、模板—标准强制关联。

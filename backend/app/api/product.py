@@ -37,10 +37,13 @@ def project_template_usage(project_id: str, db: Session = Depends(get_db),
 # ---------- 目录模板 ----------
 @router.get("/catalogs", response_model=list[CatalogOut], summary="资料目录模板列表")
 def list_catalogs(search: str = "", engineering_type: str = "",
+                  region_code: str = "", professional_category: str = "",
                   include_drafts: bool = False, db: Session = Depends(get_db),
                   user=Depends(get_current_user)):
     rows = catalog_service.list_catalogs(db, search=search,
                                          engineering_type=engineering_type,
+                                         region_code=region_code,
+                                         professional_category=professional_category,
                                          include_drafts=include_drafts)
     return [CatalogOut(**row) for row in rows]
 

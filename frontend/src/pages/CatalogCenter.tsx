@@ -5,6 +5,7 @@ import {
 } from 'antd';
 import { AppstoreAddOutlined, CloudUploadOutlined, ImportOutlined } from '@ant-design/icons';
 import { productApi, type Catalog, type CatalogItem } from '../api/product';
+import { standardsApi } from '../api/standards';
 import { projectsApi } from '../api/projects';
 import { getErrorMessage } from '../api/client';
 import { PageHeader, SectionCard } from '../components';
@@ -30,6 +31,11 @@ export function CatalogCenterPage() {
     queryKey: ['catalogs'],
     queryFn: () => productApi.catalogs({ include_drafts: role === 'system_admin' }),
   });
+  const standards = useQuery({
+    queryKey: ['standards', 'catalog-form'],
+    queryFn: () => standardsApi.list({ page: 1, page_size: 100 }),
+    enabled: createOpen,
+  });
   const projects = useQuery({
     queryKey: ['projects', 'catalog-apply'],
     queryFn: () => projectsApi.list({ page: 1, page_size: 100 }),
@@ -37,11 +43,17 @@ export function CatalogCenterPage() {
   });
 
   const create = useMutation({
-    mutationFn: (values: { code: string; name: string; engineering_type?: string; description?: string; items: string }) =>
+    mutationFn: (values: {
+      code: string; name: string; engineering_type?: string; description?: string;
+      region_code?: string; professional_category?: string; standard_id?: string; items: string;
+    }) =>
       productApi.createCatalog({
         code: values.code, name: values.name,
         engineering_type: values.engineering_type || '',
         description: values.description || '',
+        region_code: values.region_code || '',
+        professional_category: values.professional_category || '',
+        standard_id: values.standard_id || null,
         items: JSON.parse(values.items),
       }),
     onSuccess: () => {
@@ -96,6 +108,8 @@ export function CatalogCenterPage() {
             { title: '目录编码', dataIndex: 'code', width: 140, render: (v: string) => <Text className="mono-xs">{v}</Text> },
             { title: '名称', dataIndex: 'name' },
             { title: '工程类型', dataIndex: 'engineering_type', width: 140, render: (v: string) => v || '通用' },
+            { title: '地区', dataIndex: 'region_code', width: 100, render: (v?: string) => v || '全国' },
+            { title: '标准', dataIndex: 'standard_id', width: 120, render: (v?: string | null) => v ? <Tag color="blue">已关联</Tag> : <Tag>未关联</Tag> },
             { title: '版本', dataIndex: 'version', width: 90, render: (v: number, row) => `V${v}${row.latest_version !== v ? `（最新 V${row.latest_version}）` : ''}` },
             { title: '节点数', dataIndex: 'items', width: 90, render: (items: CatalogItem[]) => items?.length || 0 },
             { title: '状态', dataIndex: 'status', width: 90, render: (v: string) => <Tag color={v === 'published' ? 'green' : 'default'}>{v === 'published' ? '已发布' : '草稿'}</Tag> },
@@ -129,6 +143,22 @@ export function CatalogCenterPage() {
           </Form.Item>
           <Form.Item name="name" label="名称" rules={[{ required: true }]}><Input /></Form.Item>
           <Form.Item name="engineering_type" label="适用工程类型"><Input placeholder="例如 房屋建筑工程" /></Form.Item>
+          <Form.Item name="region_code" label="地区编码" tooltip="GB/T 2260 六位行政区划码，例如 610000 表示陕西省">
+            <Input placeholder="610000" maxLength={12} />
+          </Form.Item>
+          <Form.Item name="professional_category" label="专业分类"><Input placeholder="例如 房屋建筑" maxLength={50} /></Form.Item>
+          <Form.Item name="standard_id" label="关联标准" tooltip="有地区语义的目录必须关联标准才能发布">
+            <Select
+              allowClear
+              showSearch
+              placeholder="选择标准（可选）"
+              optionFilterProp="label"
+              options={(standards.data?.items || []).map((s) => ({
+                value: s.id,
+                label: `${s.code} ${s.name}${s.verification_state === 'unverified' ? '（未核实）' : ''}`,
+              }))}
+            />
+          </Form.Item>
           <Form.Item name="description" label="说明"><Input.TextArea rows={2} /></Form.Item>
           <Form.Item name="items" label="目录节点（JSON，支持 children 嵌套）" rules={[{ required: true }]}>
             <Input.TextArea rows={8} className="mono" />

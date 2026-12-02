@@ -45,6 +45,13 @@ export interface CatalogItem {
   name: string;
   parent_code?: string;
   sort_order?: number;
+  /** 每个部位应做份数；null/缺省 = 不参与计划生成 */
+  required_qty?: number | null;
+  /** 默认模板编码（空表示未绑定） */
+  default_template_code?: string;
+  /** 关联标准条文编号 */
+  standard_clause_refs?: string[];
+  children?: CatalogItem[];
 }
 
 export interface Catalog {
@@ -54,6 +61,9 @@ export interface Catalog {
   version: number;
   engineering_type: string;
   description: string;
+  region_code?: string;
+  professional_category?: string;
+  standard_id?: string | null;
   items: CatalogItem[];
   status: string;
   created_by: string;

@@ -84,6 +84,9 @@ class CatalogIn(BaseModel):
     engineering_type: str = Field(default="", max_length=100)
     description: str = Field(default="", max_length=2000)
     items: list[dict] = Field(default_factory=list)
+    region_code: str = Field(default="", max_length=12)
+    professional_category: str = Field(default="", max_length=50)
+    standard_id: Optional[str] = None
 
 
 class CatalogOut(ORMModel):
@@ -100,6 +103,9 @@ class CatalogOut(ORMModel):
     created_at: datetime
     updated_at: datetime
     latest_version: int = 1
+    region_code: str = ""
+    professional_category: str = ""
+    standard_id: Optional[str] = None
 
 
 class CatalogApplyIn(BaseModel):

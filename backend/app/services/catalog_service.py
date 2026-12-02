@@ -9,6 +9,7 @@ from app.core.base import utcnow
 from app.core.errors import err
 from app.models.document import Document, DocumentCategory
 from app.models.product import CatalogTemplate, ProjectCatalog
+from app.models.standard import Standard
 from app.services.permission import check_project_access, check_project_writable
 
 
@@ -40,12 +41,17 @@ def _flatten(items: list[dict], parent_code: str = "") -> list[dict]:
 
 
 def list_catalogs(db: Session, *, search: str = "", engineering_type: str = "",
+                  region_code: str = "", professional_category: str = "",
                   include_drafts: bool = False) -> list[dict]:
     query = select(CatalogTemplate)
     if not include_drafts:
         query = query.where(CatalogTemplate.status == "published")
     if engineering_type:
         query = query.where(CatalogTemplate.engineering_type == engineering_type)
+    if region_code:
+        query = query.where(CatalogTemplate.region_code == region_code)
+    if professional_category:
+        query = query.where(CatalogTemplate.professional_category == professional_category)
     if search:
         query = query.where(CatalogTemplate.name.like(f"%{search}%"))
     rows = db.execute(query.order_by(CatalogTemplate.code, CatalogTemplate.version.desc())).scalars().all()
@@ -59,9 +65,17 @@ def list_catalogs(db: Session, *, search: str = "", engineering_type: str = "",
     ]
 
 
+def _validate_standard(db: Session, standard_id: str | None) -> None:
+    if not standard_id:
+        return
+    if db.get(Standard, standard_id) is None:
+        err(404, "STANDARD_NOT_FOUND", "关联的标准不存在")
+
+
 def create_catalog(db: Session, user, data: dict, request=None) -> CatalogTemplate:
     if user.role != "system_admin":
         err(403, "ADMIN_REQUIRED", "仅系统管理员可维护全局资料目录模板")
+    _validate_standard(db, data.get("standard_id"))
     code = data["code"]
     if db.execute(select(CatalogTemplate).where(
             CatalogTemplate.code == code, CatalogTemplate.version == 1)).scalar_one_or_none():
@@ -73,6 +87,9 @@ def create_catalog(db: Session, user, data: dict, request=None) -> CatalogTempla
         engineering_type=data.get("engineering_type", ""),
         description=data.get("description", ""), items=data.get("items") or [],
         status="draft", created_by=user.id,
+        region_code=data.get("region_code", ""),
+        professional_category=data.get("professional_category", ""),
+        standard_id=data.get("standard_id") or None,
     )
     db.add(row)
     db.flush()
@@ -94,11 +111,16 @@ def create_version(db: Session, user, catalog_id: str, data: dict, request=None)
     items = data.get("items") if data.get("items") is not None else base.items
     if not _flatten(items or []):
         err(422, "CATALOG_EMPTY", "目录模板至少需要一个有效分类节点")
+    _validate_standard(db, data.get("standard_id"))
     row = CatalogTemplate(
         code=base.code, name=data.get("name") or base.name, version=version,
         engineering_type=data.get("engineering_type", base.engineering_type),
         description=data.get("description", base.description), items=items or [],
         status="draft", created_by=user.id,
+        region_code=data.get("region_code", base.region_code),
+        professional_category=data.get("professional_category", base.professional_category),
+        standard_id=(data.get("standard_id") if data.get("standard_id") is not None
+                     else base.standard_id),
     )
     db.add(row)
     db.flush()
@@ -117,6 +139,10 @@ def publish_catalog(db: Session, user, catalog_id: str, request=None) -> Catalog
         err(404, "CATALOG_NOT_FOUND", "目录模板不存在")
     if not _flatten(row.items or []):
         err(422, "CATALOG_EMPTY", "目录模板至少需要一个有效分类节点")
+    # v2.0 P1：带地区语义的目录模板必须挂接标准，避免“地区目录无标准依据”。
+    if row.region_code and not row.standard_id:
+        err(422, "CATALOG_STANDARD_REQUIRED",
+            "地区目录模板发布前必须关联标准（standard_id），否则无法证明编制依据")
     db.execute(
         CatalogTemplate.__table__.update().where(
             CatalogTemplate.code == row.code, CatalogTemplate.status == "published",
