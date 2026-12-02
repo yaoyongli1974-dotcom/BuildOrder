@@ -131,6 +131,19 @@ if ! pg_ctl -D "$TARGET" -l "$WORK/target.log" -w start >/dev/null; then
   tail -80 "$WORK/target.log" >&2 || true
   exit 1
 fi
+# pg_ctl -w 只保证能接受连接；目标时间点恢复期间仍可能处于 recovery。
+# 必须等到 promote 完成、pg_is_in_recovery()=false，再做数据校验。
+recovery_deadline=$(( $(date +%s) + 120 ))
+while :; do
+  in_recovery=$(psql_tgt -d postgres -tAc "SELECT pg_is_in_recovery();" 2>/dev/null | tr -d '[:space:]' || true)
+  [ "$in_recovery" = "f" ] && break
+  if [ "$(date +%s)" -ge "$recovery_deadline" ]; then
+    echo "恢复在 120 秒内未完成 promote（pg_is_in_recovery=$in_recovery），日志：$WORK/target.log" >&2
+    tail -80 "$WORK/target.log" >&2 || true
+    exit 1
+  fi
+  sleep 1
+done
 recovery_seconds=$(( $(date +%s) - recovery_start ))
 
 log "[8/9] 校验恢复结果"
