@@ -1,4 +1,4 @@
-# 筑序 · 建筑资料云（v1.3）
+# 筑序 · 建筑资料云（v1.6.0）
 
 [![CI](https://github.com/yaoyongli1974-dotcom/BuildOrder/actions/workflows/ci.yml/badge.svg)](https://github.com/yaoyongli1974-dotcom/BuildOrder/actions/workflows/ci.yml)
 

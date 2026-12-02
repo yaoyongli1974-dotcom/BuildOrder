@@ -55,10 +55,23 @@ def collect() -> dict[str, object]:
     if not docs:
         problems.append(f"缺少 docs/v{expected}-*.md 交付文档")
 
+    readme_path = ROOT / "README.md"
+    readme_version = ""
+    if readme_path.exists():
+        first_line = readme_path.read_text(encoding="utf-8").splitlines()[0] if readme_path.stat().st_size else ""
+        match = re.search(r"（v(\d+\.\d+\.\d+)）", first_line)
+        if match:
+            readme_version = match.group(1)
+            if readme_version != expected:
+                problems.append(f"README.md 标题版本 {readme_version} != {expected}")
+        else:
+            problems.append("README.md 标题缺少 (vX.Y.Z) 版本标记")
+
     return {
         "version": expected,
         "backend_api_versions": api_versions,
         "frontend_package_version": package_version,
+        "readme_version": readme_version,
         "docs_count": len(docs),
         "status": "PASS" if not problems else "FAIL",
         "problems": problems,

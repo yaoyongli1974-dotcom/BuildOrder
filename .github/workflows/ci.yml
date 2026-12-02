@@ -235,6 +235,9 @@ jobs:
             echo "::error::账务审计测试失败或跳过，禁止作为发布证据"
             exit 1
           fi
+          # conftest 会在每个用例后 drop_all，必须先建表并写入同一套账务事实，
+          # 否则审计 CLI 会因空库报 no such table: orders 的假失败。
+          python ../scripts/seed_financial_audit_fixture.py 2>&1 | tee /tmp/financial-audit-seed.log
           python ../scripts/financial_audit.py --json /tmp/financial-audit.json \
             --csv /tmp/financial-audit.csv --fail-on P0 2>&1 | tee /tmp/financial-audit-cli.log
       - name: 上传账务审计证据
@@ -244,6 +247,7 @@ jobs:
           name: financial-audit-${{ github.sha }}
           path: |
             /tmp/financial-audit-pytest.log
+            /tmp/financial-audit-seed.log
             /tmp/financial-audit.json
             /tmp/financial-audit.csv
             /tmp/financial-audit-cli.log
@@ -311,13 +315,21 @@ jobs:
           GITHUB_SHA: ${{ github.sha }}
           GITHUB_REF: ${{ github.ref }}
           GITHUB_EVENT_NAME: ${{ github.event_name }}
+          GITHUB_RUN_ID: ${{ github.run_id }}
+          GITHUB_SERVER_URL: ${{ github.server_url }}
+          GITHUB_REPOSITORY: ${{ github.repository }}
         run: |
           set -o pipefail
           flag=""
           if [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ] || [ "$GITHUB_EVENT_NAME" = "release" ]; then
             flag="--require-production-ready"
           fi
-          python3 scripts/production_readiness.py $flag 2>&1 \
+          # 提交身份来自运行时，而不是仓库内 manifest（避免哈希自引用）。
+          python3 scripts/production_readiness.py $flag \
+            --commit-sha "$GITHUB_SHA" \
+            --run-id "$GITHUB_RUN_ID" \
+            --run-url "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID" \
+            --json /tmp/production-readiness.json 2>&1 \
             | tee /tmp/production-readiness.log
       - name: 上传生产准入审计
         if: always()
@@ -327,6 +339,7 @@ jobs:
           path: |
             /tmp/production-readiness-tests.log
             /tmp/production-readiness.log
+            /tmp/production-readiness.json
             /tmp/version-consistency.log
             /tmp/version-consistency.json
           if-no-files-found: warn

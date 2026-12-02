@@ -1,7 +1,7 @@
 {
   "version": "1.6.0",
-  "git_sha": "0a89acb2996eed67b544c9b1cfe1225e6ef34d3f",
   "generated_at": "2026-12-02",
+  "evidence_binding": "提交身份由 CI Artifact 记录（commit_sha/run_id/run_url），本文件不保存 Git SHA，避免哈希自引用。",
   "note": "本地证据来自未提交工作树；CI、真实支付、真实 AI 供应商与 PostgreSQL 灾备尚未取得可接受证据。任何 PASS 均不表示生产就绪。",
   "checks": [
     {
