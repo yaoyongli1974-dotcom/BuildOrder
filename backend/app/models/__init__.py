@@ -42,3 +42,7 @@ from app.models.quality import (  # noqa: F401
     AcceptanceRecord, ApprovalRecord, ApprovalTask, InspectionBatch, MaterialRecord,
     SignatureRecord, TestRecord,
 )
+
+from app.models.archive import (  # noqa: F401
+    ArchiveItem, ArchiveVolume,
+)

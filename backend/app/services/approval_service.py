@@ -20,6 +20,7 @@ from app.core.audit import record_audit
 from app.core.base import utcnow
 from app.core.errors import err
 from app.models.document import Document, DocumentVersion
+from app.models.plan import DocumentPlanItem
 from app.models.project import Project, ProjectMember
 from app.models.quality import (
     APPROVAL_DECISIONS, APPROVAL_STATUSES, SIGNATURE_KINDS,
@@ -168,6 +169,17 @@ def withdraw(db: Session, user, request: Request, document_id: str, payload) -> 
 
 
 # ------------------------------------------------------------------ 决策
+def _sync_plan_item(db: Session, doc: Document, status: str) -> None:
+    """资料审核结果回写计划项，保持台账口径与审核一致。"""
+    if not getattr(doc, "plan_item_id", None):
+        return
+    item = db.get(DocumentPlanItem, doc.plan_item_id)
+    if not item or item.status in ("waived", "not_applicable"):
+        return
+    item.status = status
+    db.add(item)
+
+
 def decide(db: Session, user, request: Request, task_id: str, payload) -> ApprovalTask:
     task = db.get(ApprovalTask, task_id)
     if not task:
@@ -225,6 +237,7 @@ def decide(db: Session, user, request: Request, task_id: str, payload) -> Approv
             db.add(row)
         doc.status = "editing"
         doc.workflow_state = "returned"
+        _sync_plan_item(db, doc, "in_progress")
     else:
         nxt = db.execute(
             select(ApprovalTask).where(
@@ -239,6 +252,7 @@ def decide(db: Session, user, request: Request, task_id: str, payload) -> Approv
         else:
             doc.status = "approved"
             doc.workflow_state = "approved"
+            _sync_plan_item(db, doc, "approved")
 
     db.add(doc)
     record_audit(db, request, "document.approval.decide", "document", doc.id, doc.project_id,
