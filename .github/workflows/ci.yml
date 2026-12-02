@@ -508,10 +508,10 @@ jobs:
           ENVIRONMENT=production
           POSTGRES_DB=zhuxu
           POSTGRES_USER=zhuxu
-          POSTGRES_PASSWORD=ci_strong_password_2026
-          SECRET_KEY=ci_secret_key_0123456789abcdef0123456789abcdef
-          BOOTSTRAP_ADMIN_TOKEN=ci_bootstrap_token_0123456789
-          PAYMENT_WEBHOOK_SECRET=ci_payment_webhook_secret_0123456789abcdef
+          POSTGRES_PASSWORD=probe
+          SECRET_KEY=probe
+          BOOTSTRAP_ADMIN_TOKEN=probe
+          PAYMENT_WEBHOOK_SECRET=probe
           EOF
           if docker compose -f deployment/docker-compose.yml --env-file /tmp/zhuxu-bad.env config >/tmp/zhuxu-bad-config.log 2>&1; then
             echo "缺少 CORS_ORIGINS 时 compose 未拒绝启动"
