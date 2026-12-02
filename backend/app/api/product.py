@@ -232,7 +232,10 @@ def export_batch_detail(project_id: str, batch_id: str, db: Session = Depends(ge
             summary="下载批量导出 ZIP")
 def download_export_batch(project_id: str, batch_id: str, db: Session = Depends(get_db),
                           user=Depends(get_current_user)):
-    batch = export_batch_service.get_batch(db, user, project_id, batch_id)
+    # 下载与创建同属导出行为：撤销 export 能力后必须立即失去下载权限，
+    # 不能因为曾是 viewer 就永久持有已生成 ZIP 的访问权。
+    batch = export_batch_service.get_batch(db, user, project_id, batch_id,
+                                           capability="export")
     if batch.status not in {"completed", "partial_failed"} or not batch.file_path:
         from app.core.errors import err
         err(409, "EXPORT_BATCH_NOT_READY", "批量导出尚未完成")

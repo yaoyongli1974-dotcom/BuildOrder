@@ -53,6 +53,9 @@ services:
       CORS_ORIGINS: ${CORS_ORIGINS:?请在 .env 中设置 CORS_ORIGINS（生产禁止使用 *）}
       # 仅信任 frontend/nginx 注入的转发头，限流按真实客户端 IP 计数。
       TRUST_PROXY_HEADERS: "true"
+      # v1.5：告警读取 backup.sh 写入的状态文件（容器路径，卷 backups 已挂载）。
+      BACKUP_STATUS_FILE: ${BACKUP_STATUS_FILE:-/app/backups/backup_status.json}
+      BACKUP_STALE_HOURS: ${BACKUP_STALE_HOURS:-26}
     command: ["sh", "-c", "alembic upgrade head && uvicorn app.main:app --host 0.0.0.0 --port 8000"]
     ports:
       # 后端仅绑定回环地址，公网流量统一经 frontend/nginx。
@@ -93,6 +96,48 @@ services:
       retries: 3
       start_period: 10s
     networks: [zhuxu]
+
+  # 可选备份任务（默认不启动）：由宿主机 cron/systemd timer 触发
+  #   docker compose -f deployment/docker-compose.yml --env-file .env --profile backup run --rm backup
+  # 不修改现有服务的健康检查与卷；备份容器只挂载脚本、后端代码/venv 与数据卷。
+  backup:
+    profiles: ["backup"]
+    image: python:3.13-slim
+    restart: "no"
+    env_file:
+      - ../.env
+    environment:
+      DATABASE_URL: postgresql+psycopg://${POSTGRES_USER:-zhuxu}:${POSTGRES_PASSWORD:?请在 .env 中设置 POSTGRES_PASSWORD}@db:5432/${POSTGRES_DB:-zhuxu}
+      UPLOAD_DIR: /app/backend/uploads
+      BACKUP_STATUS_FILE: /app/backups/backup_status.json
+      BACKUP_RETENTION_DAYS: ${BACKUP_RETENTION_DAYS:-14}
+      BACKUP_STALE_HOURS: ${BACKUP_STALE_HOURS:-26}
+      GPG_RECIPIENT: ${GPG_RECIPIENT:-}
+      STORAGE_BACKEND: ${STORAGE_BACKEND:-local}
+      S3_ENDPOINT: ${S3_ENDPOINT:-}
+      S3_BUCKET: ${S3_BUCKET:-}
+      S3_ACCESS_KEY: ${S3_ACCESS_KEY:-}
+      S3_SECRET_KEY: ${S3_SECRET_KEY:-}
+      S3_REGION: ${S3_REGION:-}
+      S3_SERVER_SIDE_ENCRYPTION: ${S3_SERVER_SIDE_ENCRYPTION:-}
+    volumes:
+      # GPG_RECIPIENT 启用时需额外挂载公钥环，例如 ${HOME}/.gnupg:/root/.gnupg:ro。
+      - ./../scripts:/app/scripts:ro
+      - ./../backend:/app/backend:ro
+      - backups:/app/backups
+      - backend_uploads:/app/backend/uploads:ro
+    working_dir: /app
+    depends_on:
+      db:
+        condition: service_healthy
+    networks: [zhuxu]
+    entrypoint: ["/bin/sh", "-c"]
+    command:
+      - |
+        set -eu
+        apt-get update -qq
+        apt-get install -y -qq --no-install-recommends postgresql-client gnupg >/dev/null
+        bash /app/scripts/backup.sh
 
 volumes:
   pgdata:

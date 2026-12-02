@@ -125,6 +125,95 @@ jobs:
             exit 1
           fi
 
+  commerce-tests:
+    name: 商业交易状态机与幂等（SQLite）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements-dev.txt
+      - name: 订单 / 验签回调 / 退款 / 对账
+        env:
+          DATABASE_URL: sqlite:///./ci_commerce.db
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs tests/test_v15_commerce.py -k "not postgres" 2>&1 | tee /tmp/commerce-pytest.log
+          if grep -Eq "^FAILED|[0-9]+ failed" /tmp/commerce-pytest.log; then exit 1; fi
+      - name: 上传交易测试证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: commerce-tests-${{ github.sha }}
+          path: /tmp/commerce-pytest.log
+          if-no-files-found: warn
+
+  tenant-ai-tests:
+    name: 多租户对抗与 AI 安全（SQLite）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements-dev.txt
+      - name: 跨租户 IDOR / 权限撤销 / 配额并发 / AI 注入
+        env:
+          DATABASE_URL: sqlite:///./ci_tenant_ai.db
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs tests/test_v15_tenant_security.py tests/test_v15_ai.py 2>&1 | tee /tmp/tenant-ai-pytest.log
+          if grep -Eq "^FAILED|[0-9]+ failed" /tmp/tenant-ai-pytest.log; then exit 1; fi
+      - name: 上传安全测试证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tenant-ai-tests-${{ github.sha }}
+          path: /tmp/tenant-ai-pytest.log
+          if-no-files-found: warn
+
+  disaster-recovery-tests:
+    name: 灾备脚本与告警（SQLite 真实恢复）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements-dev.txt
+      - name: 备份校验 / 篡改拒绝 / 保留策略 / 告警
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs tests/test_v15_dr.py 2>&1 | tee /tmp/dr-pytest.log
+          if grep -Eq "^FAILED|[0-9]+ failed" /tmp/dr-pytest.log; then exit 1; fi
+      - name: SQLite 备份 → 破坏 → 恢复端到端
+        run: bash ../scripts/drill_sqlite_restore.sh
+      - name: 上传灾备证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dr-tests-${{ github.sha }}
+          path: |
+            /tmp/dr-pytest.log
+            ../backups
+          if-no-files-found: warn
+
   templates:
     name: 模板 JSON Schema 与合规校验
     runs-on: ubuntu-latest
@@ -269,6 +358,7 @@ jobs:
           SECRET_KEY=$(openssl rand -hex 32)
           CORS_ORIGINS=http://127.0.0.1:8080
           BOOTSTRAP_ADMIN_TOKEN=ci_bootstrap_token_0123456789
+          PAYMENT_WEBHOOK_SECRET=ci_payment_webhook_secret_0123456789abcdef
           VITE_API_BASE_URL=/api/v1
           EOF
       - name: 构建并启动完整 Compose
@@ -341,7 +431,7 @@ jobs:
   release-gate:
     name: release-gate
     if: always()
-    needs: [backend-sqlite, backend-postgres, migration-sqlite, storage-s3, templates, frontend, security, backup-restore-sqlite, backup-restore-postgres, docker-compose]
+    needs: [backend-sqlite, backend-postgres, migration-sqlite, storage-s3, commerce-tests, tenant-ai-tests, disaster-recovery-tests, templates, frontend, security, backup-restore-sqlite, backup-restore-postgres, docker-compose]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -358,7 +448,7 @@ jobs:
           GATE_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          expected="backend-sqlite backend-postgres migration-sqlite storage-s3 templates frontend security backup-restore-sqlite backup-restore-postgres docker-compose"
+          expected="backend-sqlite backend-postgres migration-sqlite storage-s3 commerce-tests tenant-ai-tests disaster-recovery-tests templates frontend security backup-restore-sqlite backup-restore-postgres docker-compose"
           export EXPECTED_JOBS="$expected"
           python3 - <<'PY'
           import json, os, subprocess, sys

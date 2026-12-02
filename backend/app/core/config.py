@@ -42,6 +42,9 @@ class Settings(BaseSettings):
     # 仅当应用部署在可信反向代理之后时开启；否则客户端可伪造 X-Forwarded-For。
     TRUST_PROXY_HEADERS: bool = False
 
+    # 支付回调 HMAC 密钥：沙箱/模拟渠道同样必须验签；生产必须配置高强度随机值。
+    PAYMENT_WEBHOOK_SECRET: str = ""
+
     # 生产环境首次管理员初始化令牌；未配置时生产环境拒绝首个用户注册，防止公网抢占管理员。
     BOOTSTRAP_ADMIN_TOKEN: str = ""
     # 刷新令牌被重放时是否撤销该用户全部会话（默认开启）
@@ -69,6 +72,13 @@ def get_settings() -> Settings:
                 "生产环境 BOOTSTRAP_ADMIN_TOKEN 必须是至少 24 字符的非占位符随机值")
         if token and len(set(token)) < 8:
             raise RuntimeError("生产环境 BOOTSTRAP_ADMIN_TOKEN 熵过低")
+        pay_secret = (s.PAYMENT_WEBHOOK_SECRET or "").strip()
+        if len(pay_secret) < 32 or any(
+            bad in pay_secret.lower() for bad in weak + ("sandbox", "mock", "test")
+        ):
+            raise RuntimeError(
+                "生产环境必须配置至少 32 字符、非占位符的 PAYMENT_WEBHOOK_SECRET"
+                "（例如 openssl rand -hex 32）")
     return s
 
 

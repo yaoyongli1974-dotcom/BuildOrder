@@ -92,8 +92,7 @@ def add_member(db: Session, admin, organization_id: str, user_id: str, role: str
     if not target or not target.is_active:
         err(404, "USER_NOT_FOUND", "用户不存在或已停用")
     # 锁组织行，串行化成员配额检查与成员写入，避免并发超额。
-    db.execute(select(Organization.id).where(
-        Organization.id == organization_id).with_for_update()).scalar_one()
+    lock_organization(db, organization_id)
     check_quota(db, organization_id, "users")
     existing = db.execute(select(OrganizationMember).where(
         OrganizationMember.organization_id == organization_id,
@@ -175,8 +174,7 @@ def update_member(db: Session, admin, organization_id: str, member_id: str,
     if role not in ORG_ROLES or status not in MEMBER_STATES:
         err(422, "INVALID_MEMBER_UPDATE", "角色或状态无效")
     # 锁组织行，使“最后一名 owner”校验与写入在同一临界区，避免并发降级竞态。
-    db.execute(select(Organization.id).where(
-        Organization.id == organization_id).with_for_update()).scalar_one()
+    lock_organization(db, organization_id)
     member = db.get(OrganizationMember, member_id)
     if not member or member.organization_id != organization_id:
         err(404, "ORGANIZATION_MEMBER_NOT_FOUND", "组织成员不存在")
@@ -208,6 +206,20 @@ def update_member(db: Session, admin, organization_id: str, member_id: str,
 
 
 # ---------- 配额与用量 ----------
+def lock_organization(db: Session, organization_id: str) -> None:
+    """锁定组织行，把「检查配额 + 写入资源」串行化到同一事务。
+
+    PostgreSQL 使用 SELECT ... FOR UPDATE；SQLite 不支持行锁，改用无副作用的
+    UPDATE 获取数据库写锁（必须在任何只读快照之前调用，并持有到调用方提交）。
+    """
+    if db.get_bind().dialect.name == "sqlite":
+        db.execute(update(Organization).where(
+            Organization.id == organization_id).values(updated_at=Organization.updated_at))
+    else:
+        db.execute(select(Organization.id).where(
+            Organization.id == organization_id).with_for_update())
+
+
 def get_policy(db: Session, organization_id: str) -> QuotaPolicy | None:
     return db.execute(select(QuotaPolicy).where(
         QuotaPolicy.organization_id == organization_id)).scalar_one_or_none()
@@ -215,6 +227,7 @@ def get_policy(db: Session, organization_id: str) -> QuotaPolicy | None:
 
 def set_policy(db: Session, user, organization_id: str, data: dict) -> QuotaPolicy:
     check_org_access(db, user, organization_id, "admin")
+    lock_organization(db, organization_id)
     policy = get_policy(db, organization_id)
     if not policy:
         policy = QuotaPolicy(organization_id=organization_id)
@@ -223,6 +236,17 @@ def set_policy(db: Session, user, organization_id: str, data: dict) -> QuotaPoli
                 "max_api_calls_per_day", "template_library", "enabled"):
         if key in data:
             setattr(policy, key, data[key])
+    # 不允许把上限调到当前用量以下：否则组织立即处于超额状态，后续所有写入
+    # 都无法恢复，配额也就失去意义。
+    snapshot = usage_snapshot(db, organization_id)
+    for key, metric in (("max_users", "users"), ("max_projects", "projects"),
+                        ("max_documents", "documents"),
+                        ("max_storage_bytes", "storage_bytes")):
+        limit = getattr(policy, key)
+        if limit is not None and snapshot.get(metric, 0) > limit:
+            db.rollback()
+            err(409, "QUOTA_BELOW_USAGE", "配额上限不能低于当前用量", {
+                "metric": metric, "limit": limit, "current": snapshot.get(metric, 0)})
     db.commit()
     db.refresh(policy)
     return policy
@@ -248,6 +272,9 @@ def check_quota(db: Session, organization_id: str | None, metric: str,
                 increment: int = 1) -> None:
     if not organization_id:
         return
+    # 必须在任何快照读之前加锁：COUNT → 比较 → INSERT 若不串行化会超发。
+    # 锁由调用方事务持有到资源 INSERT 提交为止。
+    lock_organization(db, organization_id)
     policy = get_policy(db, organization_id)
     if not policy or not policy.enabled:
         return

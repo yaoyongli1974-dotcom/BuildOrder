@@ -191,6 +191,9 @@ def create_document(db: Session, user, project: Project, data: DocumentCreate,
         node = db.get(StructureNode, data.structure_node_id)
         if not node or node.project_id != project.id:
             err(400, "INVALID_STRUCTURE_NODE", "结构节点不属于该项目")
+    # 结束此前的只读快照（SQLite 无法在旧快照上升级为写锁），配额锁须是
+    # 事务首个写入语句，并持有到资料 INSERT 提交。
+    db.rollback()
     organization_service.check_quota(db, project.organization_id, "documents")
     computed = compute_autofill(project, node, ver)
     doc = Document(
@@ -397,6 +400,7 @@ def copy_document(db: Session, user, doc: Document, data: CopyIn, request=None) 
     from app.services.billing_service import check_feature
     check_feature(db, user, "max_documents", amount=1, project_id=project.id)
     _ensure_category(db, target_project_id, data.target_category_id)
+    db.rollback()  # 结束只读快照，保证配额锁在 INSERT 前取得并持有到提交
     organization_service.check_quota(db, project.organization_id, "documents")
     node = None
     if doc.structure_node_id:

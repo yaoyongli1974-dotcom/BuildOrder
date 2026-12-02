@@ -21,3 +21,7 @@ from app.models.product import (  # noqa: F401
     OnboardingState, Plan, ProjectCatalog, QualityIssue, QualityRun, Subscription,
     SubscriptionEvent,
 )
+from app.models.commerce import (  # noqa: F401
+    CommerceLedger, Order, OrderItem, Payment, PaymentWebhookEvent, Refund,
+)
+from app.models.ai_governance import StandardClause  # noqa: F401

@@ -12,6 +12,7 @@ import {
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   SettingOutlined,
+  ShoppingCartOutlined,
   TagsOutlined,
   TeamOutlined,
   UserOutlined,
@@ -41,6 +42,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'reviews', icon: <AuditOutlined />, label: '审核待办', path: '/reviews' },
   { key: 'organizations', icon: <TeamOutlined />, label: '企业组织', path: '/organizations' },
   { key: 'billing', icon: <CreditCardOutlined />, label: '套餐权益', path: '/billing' },
+  { key: 'orders', icon: <ShoppingCartOutlined />, label: '订单支付', path: '/orders' },
   { key: 'analytics', icon: <BarChartOutlined />, label: '运营统计', path: '/admin/analytics', adminOnly: true },
   { key: 'settings', icon: <SettingOutlined />, label: '用户设置', path: '/settings' },
 ];
@@ -76,6 +78,7 @@ export function AppLayout() {
     if (location.pathname.startsWith('/organizations')) return 'organizations';
     if (location.pathname.startsWith('/catalogs')) return 'catalogs';
     if (location.pathname.startsWith('/billing')) return 'billing';
+    if (location.pathname.startsWith('/orders')) return 'orders';
     if (location.pathname.startsWith('/admin/analytics')) return 'analytics';
     if (location.pathname.startsWith('/settings')) return 'settings';
     if (location.pathname.startsWith('/documents')) return 'projects';

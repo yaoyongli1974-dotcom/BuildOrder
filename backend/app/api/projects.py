@@ -69,11 +69,15 @@ def create_project(payload: ProjectCreate, request: Request,
         err(409, "PROJECT_CODE_EXISTS", "工程编号已存在")
     data = payload.model_dump()
     organization_id = data.get("organization_id")
+    from app.services.billing_service import check_feature
+    # 套餐校验可能写入/提交默认套餐，必须在配额临界区之外完成。
+    check_feature(db, user, "max_projects", organization_id=organization_id)
     if organization_id:
         organization_service.check_org_access(db, user, organization_id, "admin")
+        # SQLite 下只读快照会阻止后续升级为写锁：结束只读事务，让配额锁成为
+        # 本事务第一个写入语句，并一直持有到工程 INSERT 提交。
+        db.rollback()
         organization_service.check_quota(db, organization_id, "projects")
-    from app.services.billing_service import check_feature
-    check_feature(db, user, "max_projects", organization_id=organization_id)
     basic = dict(data.pop("basic_info", {}) or {})
     basic.setdefault("name", payload.name)
     basic.setdefault("code", payload.code)

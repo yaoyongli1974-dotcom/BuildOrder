@@ -5,6 +5,7 @@ from datetime import timedelta
 from typing import Optional
 
 from sqlalchemy import func, select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.orm import Session
 
 from app.core.audit import record_audit
@@ -99,7 +100,13 @@ def ensure_default_plans(db: Session) -> list[Plan]:
     if plans:
         return list(plans)
     for item in DEFAULT_PLANS:
-        db.add(Plan(**item, currency="CNY", billing_period="month", is_active=True))
+        try:
+            # 并发首次下单会同时播种套餐；每个套餐用 savepoint 吸收唯一键冲突。
+            with db.begin_nested():
+                db.add(Plan(**item, currency="CNY", billing_period="month", is_active=True))
+                db.flush()
+        except IntegrityError:
+            continue
     db.commit()
     return list(db.execute(select(Plan).order_by(Plan.sort_order)).scalars().all())
 

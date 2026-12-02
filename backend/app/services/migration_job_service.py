@@ -18,6 +18,7 @@ from app.models.template import Template, TemplateVersion
 from app.models.user import User
 from app.services import migration_service
 from app.services.permission import check_project_access, check_project_writable
+from app.services.tenant_guard import guard_job
 
 MAX_JOB_DOCUMENTS = 500
 MAX_ITEM_ATTEMPTS = 3
@@ -252,6 +253,9 @@ def execute_job(job_id: str) -> MigrationJob:
         job = _claim_job(db, job_id)
         if job is None:
             return db.get(MigrationJob, job_id)
+        # 任务可能长时间排队后才执行：按当前成员/组织/项目状态二次校验。
+        if not guard_job(db, job, capability="edit"):
+            return job
         claimer = db.get(MigrationJob, job_id)
         item_ids = list(db.execute(
             select(MigrationJobItem.id).where(
@@ -322,6 +326,9 @@ def execute_job(job_id: str) -> MigrationJob:
                 item.finished_at = _now()
                 session.add(item)
             else:
+                # 资料迁移会写入新版本；写入前再次确认创建者仍具备当前租户权限。
+                if not guard_job(session, job, capability="edit"):
+                    break
                 user = session.get(User, job.created_by)
                 try:
                     migration = migration_service.run(

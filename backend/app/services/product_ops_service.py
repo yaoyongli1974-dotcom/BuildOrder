@@ -18,6 +18,7 @@ from app.models.product import (
 from app.models.project import Project, ProjectMember
 from app.models.review import TemplateReview
 from app.models.user import User
+from app.services.organization_service import check_org_access
 
 STEPS = [
     ("create_project", "创建第一个工程"),
@@ -56,6 +57,9 @@ def _derive(db: Session, user) -> dict:
 
 
 def get_onboarding(db: Session, user, organization_id: str | None = None) -> dict:
+    # 组织 ID 来自查询参数，不能未经归属校验直接写入 onboarding_states。
+    if organization_id:
+        check_org_access(db, user, organization_id)
     state = db.execute(select(OnboardingState).where(
         OnboardingState.user_id == user.id)).scalar_one_or_none()
     stored = dict(state.steps or {}) if state else {}
@@ -90,6 +94,8 @@ def mark_step(db: Session, user, step: str, completed: bool = True,
               organization_id: str | None = None) -> dict:
     if step not in {k for k, _ in STEPS}:
         err(422, "INVALID_ONBOARDING_STEP", "未知的 onboarding 步骤")
+    if organization_id:
+        check_org_access(db, user, organization_id)
     state = db.execute(select(OnboardingState).where(
         OnboardingState.user_id == user.id)).scalar_one_or_none()
     if state is None:

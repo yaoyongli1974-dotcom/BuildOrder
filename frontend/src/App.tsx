@@ -33,6 +33,7 @@ const QualityCenterPage = lazy(() => import('./pages/QualityCenter').then((m) =>
 const BatchCenterPage = lazy(() => import('./pages/BatchCenter').then((m) => ({ default: m.BatchCenterPage })));
 const CatalogCenterPage = lazy(() => import('./pages/CatalogCenter').then((m) => ({ default: m.CatalogCenterPage })));
 const BillingPage = lazy(() => import('./pages/Billing').then((m) => ({ default: m.BillingPage })));
+const OrdersPage = lazy(() => import('./pages/Orders').then((m) => ({ default: m.OrdersPage })));
 const AnalyticsPage = lazy(() => import('./pages/Analytics').then((m) => ({ default: m.AnalyticsPage })));
 
 export const queryClient = new QueryClient({
@@ -90,6 +91,7 @@ export function AppRoutes() {
           <Route path="organizations" element={<OrganizationsPage />} />
           <Route path="catalogs" element={<CatalogCenterPage />} />
           <Route path="billing" element={<BillingPage />} />
+          <Route path="orders" element={<OrdersPage />} />
           <Route path="admin/analytics" element={<AnalyticsPage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>

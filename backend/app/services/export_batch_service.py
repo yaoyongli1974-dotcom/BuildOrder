@@ -19,8 +19,9 @@ from app.models.product import ExportBatch
 from app.models.project import Project
 from app.models.template import TemplateVersion
 from app.services import export_service
-from app.services.permission import check_project_access
+from app.services.permission import check_project_access, check_project_permission
 from app.services.storage import storage
+from app.services.tenant_guard import guard_job
 
 MAX_BATCH_EXPORT = 500
 
@@ -32,7 +33,9 @@ def _safe_name(text: str, fallback: str = "资料") -> str:
 
 
 def create_batch(db: Session, user, project_id: str, payload, request=None) -> tuple[ExportBatch, bool]:
-    check_project_access(db, user, project_id, "export")
+    # "export" 是能力名而不是角色名；此前误用 check_project_access 会让
+    # 非 system_admin 的成员一律因 ROLE_RANK 查不到而 403。
+    check_project_permission(db, user, project_id, "export")
     query = select(Document).where(Document.project_id == project_id)
     if payload.document_ids:
         query = query.where(Document.id.in_(payload.document_ids[:MAX_BATCH_EXPORT]))
@@ -78,6 +81,9 @@ def run_batch(batch_id: str) -> None:
         if not claimed:
             return
         batch = db.get(ExportBatch, batch_id)
+        # 入队后权限可能已撤销：真正导出前按当前数据库状态复核租户上下文。
+        if not guard_job(db, batch, capability="export"):
+            return
         project = db.get(Project, batch.project_id)
         scope = batch.scope or {}
         doc_ids = scope.get("document_ids") or []
@@ -100,6 +106,9 @@ def run_batch(batch_id: str) -> None:
     for idx, doc_id in enumerate(doc_ids, start=1):
         db = SessionLocal()
         try:
+            current_batch = db.get(ExportBatch, batch_id)
+            if not current_batch or not guard_job(db, current_batch, capability="export"):
+                return
             doc = db.get(Document, doc_id)
             if not doc or doc.project_id != project_id:
                 manifest.append({"document_id": doc_id, "title": "", "error": "资料不存在",
@@ -203,8 +212,12 @@ def list_batches(db: Session, user, project_id: str, limit: int = 50) -> list[Ex
         ExportBatch.created_at.desc()).limit(min(limit, 100))).scalars().all())
 
 
-def get_batch(db: Session, user, project_id: str, batch_id: str) -> ExportBatch:
-    check_project_access(db, user, project_id, "viewer")
+def get_batch(db: Session, user, project_id: str, batch_id: str,
+              capability: str | None = None) -> ExportBatch:
+    if capability:
+        check_project_permission(db, user, project_id, capability)
+    else:
+        check_project_access(db, user, project_id, "viewer")
     batch = db.get(ExportBatch, batch_id)
     if not batch or batch.project_id != project_id:
         err(404, "EXPORT_BATCH_NOT_FOUND", "批量导出任务不存在")

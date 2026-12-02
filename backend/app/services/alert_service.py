@@ -1,8 +1,11 @@
 """运行告警评估：任务、存储、数据库、备份与错误率。"""
 from __future__ import annotations
 
+import json
+import os
 import shutil
-from datetime import timedelta
+from datetime import datetime, timedelta, timezone
+from pathlib import Path
 
 from sqlalchemy import func, select
 from sqlalchemy.orm import Session
@@ -12,6 +15,83 @@ from app.core.config import settings
 from app.core import metrics
 from app.models.attachment import Attachment
 from app.models.migration_job import MigrationJob, StorageIntegrityReport
+
+DEFAULT_BACKUP_STATUS_FILE = "backups/backup_status.json"
+DEFAULT_BACKUP_STALE_HOURS = 26.0
+
+
+def _setting(name: str, default: str) -> str:
+    """优先环境变量；pydantic-settings 不会把未声明字段注入 os.environ，故补读仓库 .env。"""
+    value = os.environ.get(name)
+    if value:
+        return value
+    env_file = Path(__file__).resolve().parents[3] / ".env"
+    if env_file.is_file():
+        for raw in env_file.read_text(encoding="utf-8").splitlines():
+            line = raw.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, candidate = line.split("=", 1)
+            if key.strip() != name:
+                continue
+            candidate = candidate.strip()
+            if len(candidate) >= 2 and candidate[0] == candidate[-1] and candidate[0] in "\"'":
+                candidate = candidate[1:-1]
+            if candidate:
+                return candidate
+    return default
+
+
+def _parse_timestamp(raw: object):
+    if not raw:
+        return None
+    try:
+        value = datetime.fromisoformat(str(raw).strip().replace("Z", "+00:00"))
+    except (ValueError, TypeError):
+        return None
+    # 与 utcnow() 一致：无时区的时间按 UTC 处理。
+    return value.replace(tzinfo=timezone.utc) if value.tzinfo is None else value.astimezone(timezone.utc)
+
+
+def _backup_status() -> dict | None:
+    path = Path(_setting("BACKUP_STATUS_FILE", DEFAULT_BACKUP_STATUS_FILE)).expanduser()
+    if not path.is_absolute() and not path.exists():
+        # 兼容从 backend/ 启动的进程：相对路径优先按仓库根解析。
+        repo_path = Path(__file__).resolve().parents[3] / path
+        if repo_path.exists():
+            path = repo_path
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+        return data if isinstance(data, dict) else None
+    except (OSError, ValueError):
+        return None
+
+
+def _backup_alerts(now) -> list[dict]:
+    """读取 scripts/backup.sh 写入的状态文件，评估备份失败与过期。"""
+    status = _backup_status()
+    if status is None:
+        return [{"code": "BACKUP_STALE", "severity": "warning",
+                 "message": "备份状态文件不可读或从未成功备份"}]
+    try:
+        stale_hours = float(_setting("BACKUP_STALE_HOURS", str(DEFAULT_BACKUP_STALE_HOURS)))
+    except ValueError:
+        stale_hours = DEFAULT_BACKUP_STALE_HOURS
+    now_utc = now.replace(tzinfo=timezone.utc)
+    alerts: list[dict] = []
+    if status.get("status") == "failed":
+        error = str(status.get("last_error") or "")[:300]
+        alerts.append({"code": "BACKUP_FAILED", "severity": "critical",
+                       "message": f"最近一次备份失败：{error or '状态文件标记 failed'}",
+                       "last_error": error})
+    last_success = _parse_timestamp(status.get("last_success_at"))
+    if last_success is None and status.get("status") == "success":
+        last_success = _parse_timestamp(status.get("finished_at"))
+    if last_success is None or now_utc - last_success > timedelta(hours=stale_hours):
+        detail = "从未有成功备份记录" if last_success is None else \
+                 f"距上次成功备份超过 {stale_hours:g} 小时"
+        alerts.append({"code": "BACKUP_STALE", "severity": "warning", "message": detail})
+    return alerts
 
 
 def evaluate_alerts(db: Session) -> list[dict]:
@@ -70,6 +150,8 @@ def evaluate_alerts(db: Session) -> list[dict]:
         alerts.append({"code": "HTTP_ERROR_RATE", "severity": "critical",
                        "message": "当前进程 5xx 错误率超过 5%",
                        "error_rate": round(errors / total, 4)})
+
+    alerts.extend(_backup_alerts(now))
     if not alerts:
         alerts.append({"code": "OK", "severity": "info", "message": "未发现活跃告警"})
     return alerts

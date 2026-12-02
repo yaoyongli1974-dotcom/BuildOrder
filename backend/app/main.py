@@ -31,8 +31,8 @@ async def lifespan(app: FastAPI):
 app = FastAPI(
     lifespan=lifespan,
     title=settings.PROJECT_NAME,
-    description="筑序：跨平台 B/S 建筑工程资料编制平台 v1.4 API",
-    version="1.4.0",
+    description="筑序：跨平台 B/S 建筑工程资料编制平台 v1.5 API",
+    version="1.5.0",
     docs_url="/docs", redoc_url="/redoc", openapi_url="/openapi.json",
 )
 
@@ -59,7 +59,7 @@ def health():
     from app.core.database import engine
     with engine.connect() as conn:
         conn.execute(text("SELECT 1"))
-    return {"status": "ok", "service": "zhuxu", "version": "1.4.0"}
+    return {"status": "ok", "service": "zhuxu", "version": "1.5.0"}
 
 
 @app.get("/health/live", tags=["运维"], summary="Liveness：进程存活")
@@ -84,7 +84,7 @@ def health_ready():
     from fastapi.responses import JSONResponse
     return JSONResponse(status_code=200 if ready else 503,
                         content={"status": "ok" if ready else "degraded",
-                                 "checks": checks, "version": "1.4.0"})
+                                 "checks": checks, "version": "1.5.0"})
 
 
 @app.get("/health/deps", tags=["运维"], summary="依赖健康检查（不泄漏配置）")
@@ -100,7 +100,7 @@ def health_deps():
         "database": {"ok": False},
         "storage": {"ok": storage.healthcheck(), "backend": storage.name},
         "tasks": {"ok": True, "stale": 0, "running": 0},
-        "version": "1.4.0",
+        "version": "1.5.0",
     }
     try:
         with engine.connect() as conn:

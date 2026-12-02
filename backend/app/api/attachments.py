@@ -79,9 +79,12 @@ async def upload_attachment(document_id: str, file: UploadFile = File(...), requ
         err(400, "EMPTY_FILE", "文件为空")
     if not _content_matches_suffix(content, suffix):
         err(400, "FILE_CONTENT_MISMATCH", "文件内容与扩展名不一致，已拒绝上传")
-    organization_service.check_quota(db, project.organization_id, "storage_bytes", len(content))
     from app.services.billing_service import check_feature
+    # 套餐校验可能提交默认套餐，必须在配额临界区之外完成。
     check_feature(db, user, "max_storage_bytes", amount=len(content), project_id=project.id)
+    # 结束只读快照（SQLite 需在写锁前无快照），配额锁持有到附件 INSERT 提交。
+    db.rollback()
+    organization_service.check_quota(db, project.organization_id, "storage_bytes", len(content))
     try:
         rel, checksum = storage.save(content, file.filename or "attachment",
                                      f"attachments/{doc.project_id[:8]}")

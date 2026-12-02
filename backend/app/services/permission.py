@@ -72,16 +72,23 @@ def check_project_access(db: Session, user, project_id: str, min_role: str = "vi
     return project
 
 
+def require_capability(db: Session, user, project_id: str, capability: str) -> None:
+    """仅校验成员级能力，不重复做项目/组织归属校验（供统一守卫复用）。"""
+    if capability not in CAPABILITIES:
+        err(500, "INVALID_CAPABILITY", "未知权限能力")
+    if getattr(user, "role", None) == "system_admin":
+        return
+    row = _member_row(db, user, project_id)
+    if capability not in member_capabilities(row):
+        err(403, "INSUFFICIENT_PERMISSION", f"当前项目成员缺少 {capability} 权限")
+
+
 def check_project_permission(db: Session, user, project_id: str,
                              capability: str) -> Project:
     if capability not in CAPABILITIES:
         err(500, "INVALID_CAPABILITY", "未知权限能力")
     project = check_project_access(db, user, project_id)
-    if getattr(user, "role", None) == "system_admin":
-        return project
-    row = _member_row(db, user, project_id)
-    if capability not in member_capabilities(row):
-        err(403, "INSUFFICIENT_PERMISSION", f"当前项目成员缺少 {capability} 权限")
+    require_capability(db, user, project_id, capability)
     return project
 
 

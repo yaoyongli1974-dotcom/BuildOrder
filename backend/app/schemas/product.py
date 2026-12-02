@@ -310,6 +310,12 @@ class AiSuggestionOut(ORMModel):
     decided_by: Optional[str]
     decided_at: Optional[datetime]
     applied_version: Optional[int]
+    original_value: str = ""
+    decision_reason: str = ""
+    source_ref: dict = Field(default_factory=dict)
+    model_version: str = ""
+    context_hash: str = ""
+    confidence: float = 0.0
     created_at: datetime
 
 

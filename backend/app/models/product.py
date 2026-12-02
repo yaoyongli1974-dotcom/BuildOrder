@@ -3,7 +3,7 @@ from datetime import datetime
 from typing import Optional
 
 from sqlalchemy import (
-    Boolean, DateTime, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
+    Boolean, DateTime, Float, ForeignKey, Index, Integer, String, Text, UniqueConstraint,
 )
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -243,3 +243,10 @@ class AiSuggestion(UUIDPkMixin, TimestampMixin, Base):
     decided_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
     decided_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     applied_version: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    # v1.5 AI 治理：原始建议、人工最终值、来源引用、模型版本与上下文指纹。
+    original_value: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    decision_reason: Mapped[str] = mapped_column(Text, nullable=False, default="")
+    source_ref: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
+    model_version: Mapped[str] = mapped_column(String(60), nullable=False, default="")
+    context_hash: Mapped[str] = mapped_column(String(64), nullable=False, default="")
+    confidence: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)

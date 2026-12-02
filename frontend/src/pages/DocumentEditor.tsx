@@ -28,7 +28,7 @@ import {
 import { useNavigate, useParams } from 'react-router-dom';
 import { documentsApi, categoriesApi } from '../api/documents';
 import { exportsApi, preferences } from '../api/misc';
-import { productApi } from '../api/product';
+import { productApi, type AiCheckResult, type AiSuggestion } from '../api/product';
 import { ApiException, getErrorMessage } from '../api/client';
 import {
   EmptyState, ErrorState, LoadingState, PageHeader, StatusTag,
@@ -157,6 +157,70 @@ function SaveStatusView({
   return <span className="save-status saved"><CheckCircleOutlined /> 已保存</span>;
 }
 
+
+function AiSuggestionItem({
+  item, busy, onAccept, onReject,
+}: {
+  item: AiSuggestion;
+  busy: boolean;
+  onAccept: (value: string, reason: string) => void;
+  onReject: (reason: string) => void;
+}) {
+  const [value, setValue] = useState(item.suggestion || '');
+  const [reason, setReason] = useState('');
+  const clause = (item.source_ref || {}) as Record<string, unknown>;
+  const statusColor = item.status === 'accepted' ? 'green' : item.status === 'rejected' ? 'red' : 'gold';
+  const statusLabel = item.status === 'accepted' ? '已采纳' : item.status === 'rejected' ? '已拒绝' : '待审核';
+  return (
+    <List.Item>
+      <div style={{ width: '100%' }}>
+        <Space wrap size={6} style={{ marginBottom: 6 }}>
+          <Tag color="blue">{item.field}</Tag>
+          <Tag color={statusColor}>{statusLabel}</Tag>
+          <Tag>来源：{item.source || 'local-rules'}</Tag>
+          <Tag>{item.provider}/{item.model_version || 'n/a'}</Tag>
+          {typeof item.confidence === 'number' && item.confidence > 0 && (
+            <Tag color="purple">置信度 {(item.confidence * 100).toFixed(0)}%</Tag>
+          )}
+        </Space>
+        <Typography.Paragraph style={{ marginBottom: 6 }}>{item.rationale}</Typography.Paragraph>
+        {clause.clause_no || clause.code ? (
+          <Alert
+            type="info" showIcon style={{ marginBottom: 8 }}
+            message={`依据：${String(clause.code || '')} ${String(clause.clause_no || '')} ${String(clause.title || '')}`}
+            description={`${String(clause.source_document || '')}${clause.version ? ` · 版本 ${String(clause.version)}` : ''}`}
+          />
+        ) : null}
+        {item.status === 'pending' ? (
+          <>
+            <Input.TextArea
+              rows={2} value={value} disabled={busy}
+              onChange={(e) => setValue(e.target.value)}
+              placeholder="可人工修改后采纳"
+            />
+            <Input
+              style={{ marginTop: 8 }} value={reason} disabled={busy}
+              onChange={(e) => setReason(e.target.value)}
+              placeholder="审核意见（可选，会写入审计记录）" maxLength={500}
+            />
+            <Space style={{ marginTop: 8 }}>
+              <Button type="primary" size="small" loading={busy}
+                onClick={() => onAccept(value, reason)}>采纳并写入</Button>
+              <Button danger size="small" loading={busy}
+                onClick={() => onReject(reason)}>拒绝</Button>
+            </Space>
+          </>
+        ) : (
+          <Typography.Text type="secondary">
+            处理人 {item.decided_by || '—'} · {formatDate(item.decided_at, true)}
+            {item.original_value ? ` · 原文：${item.original_value}` : ''}
+          </Typography.Text>
+        )}
+      </div>
+    </List.Item>
+  );
+}
+
 export function DocumentEditorPage() {
   const { id = '' } = useParams();
   const navigate = useNavigate();
@@ -176,9 +240,44 @@ export function DocumentEditorPage() {
   const [copyOpen, setCopyOpen] = useState(false);
   const [moveOpen, setMoveOpen] = useState(false);
   const [aiOpen, setAiOpen] = useState(false);
-  const [aiSuggestions, setAiSuggestions] = useState<Array<Record<string, unknown>>>([]);
-  const aiMutation = useMutation({ mutationFn: () => productApi.aiSuggestions(doc?.project_id || '', id!), onSuccess: (rows) => { setAiSuggestions(rows); setAiOpen(true); } });
-  const acceptAi = useMutation({ mutationFn: (sid: string) => productApi.acceptAiSuggestion(doc!.project_id, sid), onSuccess: async () => { message.success('建议已写入，保存后生效'); setAiOpen(false); await queryClient.invalidateQueries({ queryKey: ['document', id] }); } });
+  const [aiSuggestions, setAiSuggestions] = useState<AiSuggestion[]>([]);
+  const [aiCheckOpen, setAiCheckOpen] = useState(false);
+  const [aiCheck, setAiCheck] = useState<AiCheckResult | null>(null);
+  const aiMutation = useMutation({
+    mutationFn: () => productApi.aiSuggestions(doc?.project_id || '', id!),
+    onSuccess: async () => {
+      const rows = await productApi.listAiSuggestions(doc!.project_id, id!);
+      setAiSuggestions(rows);
+      setAiOpen(true);
+    },
+  });
+  const acceptAi = useMutation({
+    mutationFn: (v: { sid: string; value: string; reason: string }) =>
+      productApi.acceptAiSuggestion(doc!.project_id, v.sid, v.value, v.reason),
+    onSuccess: async (row) => {
+      message.success('建议已由人工确认并写入资料');
+      setHistory((prev) => prev ? {
+        past: [], future: [],
+        present: { ...prev.present, data: { ...prev.present.data, [row.field]: row.suggestion } },
+      } : prev);
+      setVersion(row.applied_version || version);
+      setDirty(false);
+      setAiSuggestions(await productApi.listAiSuggestions(doc!.project_id, id!));
+      await queryClient.invalidateQueries({ queryKey: ['document', id] });
+    },
+  });
+  const rejectAi = useMutation({
+    mutationFn: (v: { sid: string; reason: string }) =>
+      productApi.rejectAiSuggestion(doc!.project_id, v.sid, v.reason),
+    onSuccess: async () => {
+      message.success('已拒绝该建议，资料未被修改');
+      setAiSuggestions(await productApi.listAiSuggestions(doc!.project_id, id!));
+    },
+  });
+  const aiCheckMutation = useMutation({
+    mutationFn: () => productApi.aiCheck(doc!.project_id, id!),
+    onSuccess: (result) => { setAiCheck(result); setAiCheckOpen(true); },
+  });
   const [pdfUrl, setPdfUrl] = useState<string>();
   const [typeModalOpen, setTypeModalOpen] = useState(false);
   const [typeOptionsText, setTypeOptionsText] = useState('合格,不合格');
@@ -761,20 +860,39 @@ export function DocumentEditorPage() {
         }
       />
 
-      <Modal open={aiOpen} title="AI 填写建议（仅供参考，需人工采纳）" onCancel={() => setAiOpen(false)} footer={null}>
+      <Modal open={aiOpen} width={760} title="AI 填写建议（人工审核）" onCancel={() => setAiOpen(false)} footer={null}>
         <Alert type="warning" showIcon style={{ marginBottom: 12 }}
-          message="建议来自本地规则与工程档案，不构成合规结论；采纳后会按当前版本写入资料。" />
+          message="AI 不会直接修改正式资料；所有建议必须人工确认，采纳后按当前版本写入并记录来源。"
+          description={dirty ? '当前有未保存修改：采纳会以服务器最新版本为准，建议先保存。' : undefined} />
         <List
           size="small"
           dataSource={aiSuggestions}
-          locale={{ emptyText: '暂无可建议的空字段' }}
+          locale={{ emptyText: '暂无建议，点击“生成建议”创建待审核项' }}
           renderItem={(item) => (
-            <List.Item
-              actions={[<Button key="a" size="small" type="primary"
-                loading={acceptAi.isPending} onClick={() => acceptAi.mutate(String(item.id))}>采纳</Button>]}
-            >
-              <List.Item.Meta title={`${String(item.field)} → ${String(item.suggestion)}`}
-                description={`${String(item.rationale)}（来源：${String(item.source)}）`} />
+            <AiSuggestionItem
+              key={item.id} item={item}
+              busy={acceptAi.isPending || rejectAi.isPending}
+              onAccept={(value, reason) => acceptAi.mutate({ sid: item.id, value, reason })}
+              onReject={(reason) => rejectAi.mutate({ sid: item.id, reason })}
+            />
+          )}
+        />
+      </Modal>
+
+      <Modal open={aiCheckOpen} width={720} title="资料智能检查（只读）" onCancel={() => setAiCheckOpen(false)} footer={null}>
+        <Alert type={aiCheck?.ok ? 'success' : 'warning'} showIcon style={{ marginBottom: 12 }}
+          message={aiCheck?.ok ? '未发现阻断性问题' : `发现 ${aiCheck?.counts.error || 0} 项错误、${aiCheck?.counts.warning || 0} 项警告`}
+          description="检查基于模板字段与确定性规则，不修改资料，也不替代规范审查。" />
+        <List
+          size="small"
+          dataSource={aiCheck?.issues || []}
+          locale={{ emptyText: '暂无问题' }}
+          renderItem={(issue) => (
+            <List.Item>
+              <List.Item.Meta
+                title={<Space><Tag color={issue.severity === 'error' ? 'red' : 'gold'}>{issue.code}</Tag>{issue.label || issue.field}</Space>}
+                description={issue.message}
+              />
             </List.Item>
           )}
         />
@@ -797,6 +915,7 @@ export function DocumentEditorPage() {
           <Button icon={<ReloadOutlined />} loading={validateMutation.isPending} onClick={() => validateMutation.mutate()}>校验</Button>
           <Button icon={<FunctionOutlined />} disabled={!anchor || readonly} onClick={openFormulaEditor}>公式</Button>
           <Button disabled={readonly} loading={aiMutation.isPending} onClick={() => aiMutation.mutate()}>AI 建议</Button>
+          <Button loading={aiCheckMutation.isPending} onClick={() => aiCheckMutation.mutate()}>智能检查</Button>
           <Button onClick={() => { if (dirty) void doSave(); navigate(`/documents/${id}/migrate`); }}>模板迁移</Button>
           <Button icon={<FileTextOutlined />} onClick={async () => { if (dirty) await doSave(); navigate(`/documents/${id}/preview`); }}>预览</Button>
           <Button icon={<ReloadOutlined />} loading={validateMutation.isPending} onClick={() => void doExport('pdf', true)}>PDF 预览</Button>

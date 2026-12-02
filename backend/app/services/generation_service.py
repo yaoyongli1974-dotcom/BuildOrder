@@ -20,6 +20,7 @@ from app.services.document_service import compute_autofill, compute_formula_stat
 from app.services.formula_graph import canonical_json as _canonical, formula_context
 from app.services.table_layout_service import resolve_layout
 from app.services.permission import check_project_access, check_project_writable
+from app.services.tenant_guard import guard_job
 
 MAX_GENERATION = 200
 MAX_ATTEMPTS = 3
@@ -158,6 +159,9 @@ def run_job(job_id: str) -> None:
         if not claimed:
             return
         job = db.get(GenerationJob, job_id)
+        # 入队后成员移除/角色下调/组织禁用/项目归档都不得继续写入资料。
+        if not guard_job(db, job, capability="edit"):
+            return
         items = db.execute(select(GenerationJobItem).where(
             GenerationJobItem.job_id == job_id,
             GenerationJobItem.status.in_(["pending", "failed"]))).scalars().all()
@@ -179,6 +183,9 @@ def run_job(job_id: str) -> None:
                 db.add(item)
                 db.commit()
                 continue
+            # 每一项写入前都复核当前租户身份，避免长任务执行中途被撤权后继续落库。
+            if not guard_job(db, job, capability="edit"):
+                return
             item.status = "running"
             item.attempt_count += 1
             item.started_at = utcnow()

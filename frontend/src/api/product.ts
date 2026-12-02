@@ -153,6 +153,44 @@ export interface Onboarding {
   completion_rate: number;
 }
 
+export interface AiSuggestion {
+  id: string;
+  project_id: string;
+  document_id: string;
+  field: string;
+  suggestion: string;
+  rationale: string;
+  source: string;
+  provider: string;
+  status: string;
+  decided_by?: string | null;
+  decided_at?: string | null;
+  applied_version?: number | null;
+  original_value?: string;
+  decision_reason?: string;
+  source_ref?: Record<string, unknown>;
+  model_version?: string;
+  context_hash?: string;
+  confidence?: number;
+  created_at: string;
+}
+
+export interface AiCheckIssue {
+  field: string;
+  label?: string;
+  code: string;
+  message: string;
+  severity: 'error' | 'warning' | 'info' | string;
+}
+
+export interface AiCheckResult {
+  project_id: string;
+  document_id: string;
+  ok: boolean;
+  counts: Record<string, number>;
+  issues: AiCheckIssue[];
+}
+
 export const productApi = {
   workbench: (projectId: string) => request<Workbench>(`/projects/${projectId}/workbench`),
   templateUsage: (projectId: string) =>
@@ -208,13 +246,23 @@ export const productApi = {
   analytics: () => request<Record<string, unknown>>('/admin/analytics'),
 
   aiSuggestions: (projectId: string, documentId: string, fields?: string[]) =>
-    request<Array<Record<string, unknown>>>(`/projects/${projectId}/documents/${documentId}/ai-suggestions`, {
+    request<AiSuggestion[]>(`/projects/${projectId}/documents/${documentId}/ai-suggestions`, {
       method: 'POST', body: { fields },
     }),
+  listAiSuggestions: (projectId: string, documentId: string) =>
+    request<AiSuggestion[]>(`/projects/${projectId}/documents/${documentId}/ai-suggestions`),
   acceptAiSuggestion: (projectId: string, suggestionId: string, value?: string, reason = '') =>
-    request<Record<string, unknown>>(`/projects/${projectId}/ai-suggestions/${suggestionId}/accept`, {
+    request<AiSuggestion>(`/projects/${projectId}/ai-suggestions/${suggestionId}/accept`, {
       method: 'POST', body: { value, reason },
     }),
+  rejectAiSuggestion: (projectId: string, suggestionId: string, reason = '') =>
+    request<AiSuggestion>(`/projects/${projectId}/ai-suggestions/${suggestionId}/reject`, {
+      method: 'POST', body: { reason },
+    }),
+  aiCheck: (projectId: string, documentId: string) =>
+    request<AiCheckResult>(`/ai/projects/${projectId}/documents/${documentId}/check`, { method: 'POST' }),
+  aiProviders: () =>
+    request<{ providers: Array<Record<string, unknown>>; default: string }>('/ai/providers'),
 };
 
 export function downloadExportBatch(projectId: string, batchId: string) {
