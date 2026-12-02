@@ -132,5 +132,13 @@
     "signature": true,
     "font_size": 10
   },
-  "publish": true
+  "publish": true,
+  "document_type": "材料设备记录",
+  "project_type": "房屋建筑工程",
+  "standard_code": "",
+  "standard_name": "示例（非法定标准）",
+  "standard_version": "模板 v1.0",
+  "keywords": "机械设备进场记录",
+  "applicable_scope": "示例表格，不引用具体规范条文；使用前请按项目适用标准核对",
+  "visibility": "public"
 }

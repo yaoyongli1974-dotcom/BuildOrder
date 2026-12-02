@@ -1,0 +1,24 @@
+{
+  "generated_at": "2026-12-02T13:02:49.503835+00:00",
+  "status": "PASS",
+  "counts": {
+    "orders": 1,
+    "order_items": 1,
+    "payments": 1,
+    "refunds": 1,
+    "ledger_entries": 2,
+    "ai_calls": 1,
+    "ai_budgets": 1,
+    "subscriptions": 1,
+    "reconciliation_open": 0
+  },
+  "severity": {
+    "P0": 0,
+    "P1": 0,
+    "P2": 0
+  },
+  "findings": [],
+  "open_reconciliation_findings": [],
+  "git_sha": "0a89acb2996eed67b544c9b1cfe1225e6ef34d3f",
+  "database_dialect": "sqlite"
+}

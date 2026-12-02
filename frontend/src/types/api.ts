@@ -76,7 +76,8 @@ export interface Member {
   id: string;
   project_id: string;
   user_id: string;
-  role: 'owner' | 'editor' | 'viewer';
+  role: 'owner' | 'reviewer' | 'editor' | 'viewer';
+  permissions: Record<string, boolean>;
   username: string;
   full_name: string;
   email: string;
@@ -134,6 +135,27 @@ export interface TemplateMeta {
   status: string;
   source_note: string;
   description: string;
+  document_type?: string;
+  project_type?: string;
+  standard_code?: string;
+  standard_name?: string;
+  standard_version?: string;
+  standard_effective_date?: string | null;
+  standard_expiry_date?: string | null;
+  keywords?: string;
+  applicable_scope?: string;
+  tags?: string;
+  stages?: string;
+  document_category?: string;
+  usage_notes?: string;
+  visibility?: 'public' | 'private';
+  status_reason?: string;
+  status_changed_at?: string | null;
+  review_state?: string;
+  review_version_id?: string | null;
+  approved_review_id?: string | null;
+  approved_content_hash?: string;
+  created_by?: string | null;
   created_at: string;
   updated_at: string;
 }
@@ -146,8 +168,12 @@ export interface TemplateVersion {
   table_layout: TableLayout;
   validation_rules: Record<string, unknown>;
   print_config: PrintConfig;
+  formulas?: Record<string, string>;
+  metadata_snapshot?: Record<string, unknown>;
+  schema_version?: string;
   status: string;
   change_summary: string;
+  published_at?: string | null;
   created_at: string;
 }
 
@@ -254,6 +280,9 @@ export interface DocumentDetail {
   data: Record<string, unknown>;
   cells: Record<string, CellValue>;
   computed: Record<string, unknown>;
+  formulas: Record<string, string>;
+  formula_results: Record<string, string>;
+  formula_errors: Record<string, { code: string; message: string; ref?: string }>;
   template: {
     id: string;
     template_code: string;
@@ -263,6 +292,9 @@ export interface DocumentDetail {
     table_layout: TableLayout;
     validation_rules: Record<string, unknown>;
     print_config: PrintConfig;
+    formulas?: Record<string, string>;
+    metadata_snapshot?: Record<string, unknown>;
+    schema_version?: string;
   };
   project_info: Record<string, unknown>;
 }
@@ -270,7 +302,57 @@ export interface DocumentDetail {
 export interface ValidationIssue {
   field: string;
   message: string;
-  severity: 'error' | 'warning';
+  severity: 'error' | 'warning' | 'info';
+  rule_id?: string;
+  rule_type?: string;
+  coordinate?: string | null;
+  row_index?: number | null;
+  column_index?: number | null;
+  actual_value?: string | null;
+  expected_value?: string | null;
+  validation_status?: string;
+}
+
+export interface MigrationPreview {
+  document_id: string;
+  source_template_id: string;
+  source_template_version_id: string;
+  source_version: number;
+  target_template_id: string;
+  target_template_version_id: string;
+  target_version: number;
+  source_data_version: number;
+  layout_mode: 'target' | 'preserve';
+  field_mappings: Array<Record<string, unknown>>;
+  added_fields: string[];
+  removed_fields: string[];
+  changed_fields: Array<Record<string, unknown>>;
+  layout: Record<string, unknown>;
+  rules: Record<string, unknown>;
+  unmapped_data: Array<Record<string, unknown>>;
+  conflicts: Array<Record<string, unknown>>;
+  errors: string[];
+  validation: { valid: boolean; issues: ValidationIssue[]; error_count: number; warning_count: number };
+  lost_cells: Array<Record<string, unknown>>;
+  data_preview: Record<string, unknown>;
+  cells_preview_count: number;
+  can_migrate: boolean;
+}
+
+export interface DocumentMigration {
+  id: string;
+  document_id: string;
+  source_template_version_id: string;
+  target_template_version_id: string;
+  source_data_version: number;
+  target_data_version: number | null;
+  operator_id: string;
+  migration_mapping: Record<string, unknown>;
+  migration_status: string;
+  validation_result: Record<string, unknown>;
+  error_details: Record<string, unknown>;
+  created_at: string;
+  completed_at?: string | null;
 }
 
 export interface DocumentVersion {
@@ -337,4 +419,141 @@ export interface ImportPreview {
   row_count: number;
   col_count: number;
   warnings: string[];
+}
+
+
+export interface ReviewStep {
+  id: string;
+  reviewer_id: string;
+  order_index: number;
+  status: string;
+  decided_at?: string | null;
+  comment: string;
+}
+
+export interface ReviewComment {
+  id: string;
+  author_id: string;
+  action: string;
+  comment: string;
+  created_at: string;
+}
+
+export interface TemplateReview {
+  id: string;
+  template_id: string;
+  template_version_id: string;
+  content_hash: string;
+  state: string;
+  mode: 'single' | 'parallel' | 'sequential';
+  required_approvals: number;
+  version_no: number;
+  submitted_by: string;
+  submitted_at: string;
+  due_at?: string | null;
+  decided_at?: string | null;
+  decision_reason: string;
+  steps: ReviewStep[];
+  comments: ReviewComment[];
+}
+
+export interface ReviewTask {
+  review_id: string;
+  step_id: string;
+  step_status: string;
+  review_state: string;
+  template_id: string;
+  template_name: string;
+  template_code: string;
+  version_id: string;
+  mode: string;
+  required_approvals: number;
+  submitted_at: string;
+  due_at?: string | null;
+}
+
+export interface MigrationJob {
+  id: string;
+  project_id: string;
+  target_template_version_id: string;
+  status: string;
+  progress: number;
+  total_count: number;
+  succeeded_count: number;
+  failed_count: number;
+  skipped_count: number;
+  conflict_count: number;
+  cancelled_count: number;
+  cancel_requested: boolean;
+  error: string;
+  result_summary: Record<string, unknown>;
+  created_at: string;
+  started_at?: string | null;
+  finished_at?: string | null;
+}
+
+export interface MigrationJobItem {
+  id: string;
+  document_id: string;
+  document_title: string;
+  document_version: number;
+  status: string;
+  attempt_count: number;
+  error_code: string;
+  error_message: string;
+  result: Record<string, unknown>;
+  finished_at?: string | null;
+}
+
+export interface MigrationJobDetail {
+  job: MigrationJob;
+  items: MigrationJobItem[];
+  item_total: number;
+  item_page: number;
+  item_page_size: number;
+}
+
+export interface BatchAssessment {
+  project_id: string;
+  target_template_version_id: string;
+  summary: {
+    total: number;
+    migratable: number;
+    needs_manual: number;
+    blocked: number;
+    already_current: number;
+    field_mappings: number;
+    type_conversions: number;
+    dropped_fields: number;
+    formula_resets: number;
+    conflicts: number;
+    validation_errors: number;
+    lost_cells: number;
+    estimated_cells: number;
+    estimated_seconds: number;
+    eligibility: Record<string, unknown>;
+  };
+  items: Array<Record<string, unknown>>;
+}
+
+export interface Organization {
+  id: string;
+  name: string;
+  code: string;
+  status: string;
+  plan: string;
+  license_status: string;
+  role?: string | null;
+}
+
+export interface OrganizationMember {
+  id: string;
+  organization_id: string;
+  user_id: string;
+  username: string;
+  full_name: string;
+  email: string;
+  role: string;
+  status: string;
+  joined_at?: string | null;
 }

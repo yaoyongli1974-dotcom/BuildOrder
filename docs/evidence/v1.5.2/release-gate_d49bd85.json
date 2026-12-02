@@ -1,0 +1,43 @@
+{
+  "repository": "yaoyongli1974-dotcom/BuildOrder",
+  "commit_sha": "d49bd85341be2066673e9c785fa6ecca75156289",
+  "git_head": "d49bd85341be2066673e9c785fa6ecca75156289",
+  "ref": "refs/heads/feature/v1.2-standard-governance",
+  "event": "push",
+  "run_id": "46821556198",
+  "run_url": "https://github.com/yaoyongli1974-dotcom/BuildOrder/actions/runs/46821556198",
+  "expected_jobs": [
+    "backend-postgres",
+    "backend-sqlite",
+    "backup-restore-postgres",
+    "backup-restore-sqlite",
+    "browser-e2e",
+    "commerce-tests",
+    "disaster-recovery-tests",
+    "docker-compose",
+    "frontend",
+    "migration-sqlite",
+    "security",
+    "storage-s3",
+    "templates",
+    "tenant-ai-tests"
+  ],
+  "job_results": {
+    "backend-sqlite": "success",
+    "backend-postgres": "success",
+    "migration-sqlite": "success",
+    "storage-s3": "success",
+    "commerce-tests": "success",
+    "tenant-ai-tests": "success",
+    "disaster-recovery-tests": "success",
+    "templates": "success",
+    "frontend": "success",
+    "browser-e2e": "success",
+    "security": "success",
+    "backup-restore-sqlite": "success",
+    "backup-restore-postgres": "success",
+    "docker-compose": "success"
+  },
+  "passed": true,
+  "problems": []
+}

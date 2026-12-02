@@ -24,6 +24,7 @@ class ProjectCreate(BaseModel):
     project_manager: str = Field(default="", max_length=100)
     remarks: str = Field(default="", max_length=5000)
     basic_info: dict = Field(default_factory=dict)
+    organization_id: Optional[str] = None
 
 
 class ProjectUpdate(BaseModel):
@@ -63,17 +64,19 @@ class ProjectOut(ORMModel):
     project_manager: str
     basic_info: dict
     owner_id: str
+    organization_id: Optional[str] = None
     created_at: datetime
     updated_at: datetime
 
 
 class MemberIn(BaseModel):
     user_id: str
-    role: str = Field(default="viewer", pattern="^(owner|editor|viewer)$")
+    role: str = Field(default="viewer", pattern="^(owner|reviewer|editor|viewer)$")
 
 
 class MemberUpdate(BaseModel):
-    role: str = Field(pattern="^(owner|editor|viewer)$")
+    role: str = Field(pattern="^(owner|reviewer|editor|viewer)$")
+    permissions: Optional[dict] = None
 
 
 class MemberOut(ORMModel):
@@ -81,6 +84,7 @@ class MemberOut(ORMModel):
     project_id: str
     user_id: str
     role: str
+    permissions: dict = Field(default_factory=dict)
     username: str = ""
     full_name: str = ""
     email: str = ""

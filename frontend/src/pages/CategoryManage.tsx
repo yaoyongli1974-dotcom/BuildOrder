@@ -133,7 +133,7 @@ export function CategoryPage() {
         onCancel={() => setEditing(null)}
         onOk={submit}
         confirmLoading={create.isPending || update.isPending}
-        destroyOnClose
+        destroyOnHidden
       >
         <Form form={form} layout="vertical" requiredMark={false}>
           <Form.Item label="目录名称" name="name" rules={[{ required: true, message: '请输入目录名称' }]}>

@@ -1,0 +1,21 @@
+environment: local-node
+commit: e829a3d05078dc9ff704ad133bd35eac12d036db
+recorded_at: 2026-12-02T09:41:00Z
+
+[1] typecheck
+command: cd frontend && npm run typecheck
+result: PASS (tsc --noEmit, no errors)
+
+[2] lint
+command: cd frontend && npm run lint
+result: PASS (0 errors, 9 warnings, max-warnings 50)
+
+[3] unit tests
+command: cd frontend && npm test
+result: 18 files passed, 97 tests passed, duration 57.50s
+
+[4] production build
+command: cd frontend && npm run build
+result: PASS, built in 15.24s; chunk-size warning only
+
+变更点：生产环境无可用支付渠道时，Orders 页面禁用“新建订单”，不再硬编码 sandbox 作为默认渠道；渠道列表为空时展示告警。

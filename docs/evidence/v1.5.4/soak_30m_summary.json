@@ -1,0 +1,22 @@
+{
+  "source": "docs/evidence/v1.5.4/soak_30m_resources.jsonl",
+  "scope": "local-dockerless-4-worker-pg16",
+  "samples": 135,
+  "span_seconds": 1351,
+  "rss_kb": {
+    "avg": 525855.32,
+    "max": 527412,
+    "min": 525604
+  },
+  "cpu_pct": {
+    "avg": 121.33,
+    "max": 134.1,
+    "min": 107
+  },
+  "db_connections": {
+    "avg": 16.86,
+    "max": 17,
+    "min": 16
+  },
+  "note": "rss/cpu 为 master+4 worker 进程合计；采样窗口短于 soak 总时长，仅代表 4 worker 本机运行区间。"
+}

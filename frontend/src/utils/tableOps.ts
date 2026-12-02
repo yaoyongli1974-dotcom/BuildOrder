@@ -10,7 +10,7 @@
 import type { CellType, MergeRange, TableLayout } from '../types/api';
 import { cellKey, parseCellKey } from './format';
 
-export const MAX_ROWS = 500;
+export const MAX_ROWS = 5000;
 export const MAX_COLS = 100;
 export const MAX_MERGE_CELLS = 2000;
 export const DEFAULT_ROW_HEIGHT_MM = 10;

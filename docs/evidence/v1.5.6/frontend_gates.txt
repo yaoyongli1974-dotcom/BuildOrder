@@ -1,0 +1,25 @@
+== typecheck ==
+> zhuxu-frontend@1.5.0 typecheck
+> tsc --noEmit -p tsconfig.json
+
+== lint ==
+/home/yao/project/BuildOrder/frontend/src/pages/StructureManage.tsx
+  40:9  warning  The 'nodes' logical expression could make the dependencies of useMemo Hook (at line 41) change on every render. To fix this, wrap the initialization of 'nodes' in its own useMemo() Hook  react-hooks/exhaustive-deps
+
+✖ 9 problems (0 errors, 9 warnings)
+
+== test ==
+   ✓ 审核待办页面 > 展示待办任务、会签模式与模板入口 6275ms
+   ✓ 审核待办页面 > 空待办展示空表格而不是虚构任务 1747ms
+
+ Test Files  18 passed (18)
+      Tests  97 passed (97)
+   Start at  19:19:03
+   Duration  48.04s (transform 1.14s, setup 3.30s, collect 46.65s, tests 61.49s, environment 11.76s, prepare 2.15s)
+
+== build ==
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 9.45s

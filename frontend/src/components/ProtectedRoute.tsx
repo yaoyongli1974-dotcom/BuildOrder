@@ -6,7 +6,7 @@ export function ProtectedRoute({ adminOnly = false }: { adminOnly?: boolean }) {
   const user = useAuthStore((s) => s.user);
   const location = useLocation();
 
-  if (!token) {
+  if (!token && !user) {
     return <Navigate to="/login" replace state={{ from: location.pathname }} />;
   }
   if (adminOnly && user?.role !== 'system_admin') {

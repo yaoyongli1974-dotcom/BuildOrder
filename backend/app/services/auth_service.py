@@ -4,7 +4,7 @@ from datetime import datetime, timedelta, timezone
 
 from fastapi import Request
 from jwt import PyJWTError as JWTError
-from sqlalchemy import select
+from sqlalchemy import select, update
 from sqlalchemy.orm import Session
 
 from app.core.audit import record_audit
@@ -76,8 +76,9 @@ def authenticate(db: Session, data: LoginIn, request: Request | None = None) -> 
 
 
 def issue_tokens(db: Session, user: User) -> TokenOut:
-    access = create_access_token(user.id)
     refresh, jti = create_refresh_token(user.id)
+    # 访问令牌绑定会话 jti：服务端撤销刷新令牌后，访问令牌立即失效。
+    access = create_access_token(user.id, session_id=jti)
     db.add(RefreshToken(
         jti=jti, user_id=user.id, token_hash=_token_hash(refresh),
         expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=7),
@@ -96,7 +97,10 @@ def refresh_tokens(db: Session, token: str) -> TokenOut:
     except JWTError:
         err(401, "INVALID_REFRESH_TOKEN", "刷新令牌无效或已过期")
     jti = payload.get("jti")
-    row = db.get(RefreshToken, jti)
+    # 加行锁并在同一事务内原子撤销：两个并发刷新只能有一个成功轮换，
+    # 避免同一个 refresh token 被双花（SQLite 同样靠条件 UPDATE 保证）。
+    row = db.execute(select(RefreshToken).where(RefreshToken.jti == jti)
+                     .with_for_update()).scalar_one_or_none()
     if not row or row.token_hash != _token_hash(token):
         err(401, "REFRESH_TOKEN_REVOKED", "刷新令牌已失效")
     if row.revoked_at:
@@ -121,9 +125,15 @@ def refresh_tokens(db: Session, token: str) -> TokenOut:
     user = db.get(User, payload.get("sub"))
     if not user or not user.is_active or row.user_id != user.id:
         err(401, "USER_INACTIVE", "用户不存在或已停用")
-    # 轮换：撤销旧令牌
-    row.revoked_at = datetime.now(timezone.utc).replace(tzinfo=None)
-    db.add(row)
+    # 轮换：条件撤销旧令牌，rowcount 必须为 1；否则说明已被其他并发请求使用。
+    claimed = db.execute(
+        update(RefreshToken)
+        .where(RefreshToken.jti == jti, RefreshToken.revoked_at.is_(None))
+        .values(revoked_at=datetime.now(timezone.utc).replace(tzinfo=None))
+    ).rowcount
+    if claimed != 1:
+        db.rollback()
+        err(401, "REFRESH_TOKEN_REUSE", "刷新令牌已被使用或撤销，请重新登录")
     db.flush()
     return issue_tokens(db, user)
 

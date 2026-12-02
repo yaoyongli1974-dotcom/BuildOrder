@@ -1,0 +1,289 @@
+
+> zhuxu-frontend@1.6.0 test
+> vitest run --no-file-parallelism
+
+
+ RUN  v2.1.9 /home/yao/project/BuildOrder/frontend
+
+(node:200195) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/table-ops.test.ts (25 tests) 31ms
+(node:200216) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/sheet-table.test.tsx > 表格渲染 > 打印配置注入 @page 规则并在清理时移除
+Error: Could not parse CSS stylesheet
+    at exports.createStylesheet (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/living/helpers/stylesheets.js:37:21)
+    at HTMLStyleElementImpl._updateAStyleBlock (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/living/nodes/HTMLStyleElement-impl.js:68:5)
+    at HTMLStyleElementImpl._attach (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/living/nodes/HTMLStyleElement-impl.js:19:12)
+    at HTMLHeadElementImpl._insert (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/living/nodes/Node-impl.js:837:14)
+    at HTMLHeadElementImpl._preInsert (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/living/nodes/Node-impl.js:758:10)
+    at HTMLHeadElementImpl._append (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/living/nodes/Node-impl.js:864:17)
+    at HTMLHeadElementImpl.appendChild (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/living/nodes/Node-impl.js:600:17)
+    at HTMLHeadElement.appendChild (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/living/generated/Node.js:411:60)
+    at Module.applyPrintConfig (/home/yao/project/BuildOrder/frontend/src/components/SheetTable.tsx:632:17)
+    at /home/yao/project/BuildOrder/frontend/tests/sheet-table.test.tsx:80:21 @media print { @page { size: A3 landscape; margin: 10mm 9mm 12mm 8mm; @bottom-center { content: "第 " counter(page) " 页 / 共 " counter(pages) " 页"; } } }
+
+ ✓ tests/sheet-table.test.tsx (14 tests) 336ms
+(node:200237) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/v14-product.test.tsx > v1.4 产品页面 > 工程工作台展示真实统计与完成率（不再二次乘 100）
+Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+    at module.exports (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at window.getComputedStyle (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+    at measureScrollbarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:35:32)
+    at getTargetScrollBarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:83:10)
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-table/lib/Table.js:427:71
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/hooks/useLayoutEffect.js:18:12
+    at commitHookEffectListMount (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7) undefined
+
+stderr | tests/v14-product.test.tsx > v1.4 产品页面 > 质量中心展示问题、定位与免责声明
+Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+    at module.exports (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at window.getComputedStyle (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+    at measureScrollbarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:35:32)
+    at getTargetScrollBarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:83:10)
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-table/lib/Table.js:427:71
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/hooks/useLayoutEffect.js:18:12
+    at commitHookEffectListMount (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7) undefined
+Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+    at module.exports (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at window.getComputedStyle (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+    at measureScrollbarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:35:32)
+    at getTargetScrollBarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:83:10)
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-table/lib/Table.js:427:71
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/hooks/useLayoutEffect.js:18:12
+    at commitHookEffectListMount (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7) undefined
+
+stderr | tests/v14-product.test.tsx > v1.4 产品页面 > 资料目录中心展示版本与发布状态
+Warning: [antd: Modal] `destroyOnClose` is deprecated. Please use `destroyOnHidden` instead.
+Warning: [antd: Modal] `destroyOnClose` is deprecated. Please use `destroyOnHidden` instead.
+Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+    at module.exports (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at window.getComputedStyle (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+    at measureScrollbarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:35:32)
+    at getTargetScrollBarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:83:10)
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-table/lib/Table.js:427:71
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/hooks/useLayoutEffect.js:18:12
+    at commitHookEffectListMount (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7) undefined
+
+stderr | tests/v14-product.test.tsx > v1.4 产品页面 > 资料目录中心展示版本与发布状态
+Warning: [antd: Modal] `destroyOnClose` is deprecated. Please use `destroyOnHidden` instead.
+Warning: [antd: Modal] `destroyOnClose` is deprecated. Please use `destroyOnHidden` instead.
+
+stderr | tests/v14-product.test.tsx > v1.4 产品页面 > 批量中心展示生成与导出任务及失败重试入口
+Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+    at module.exports (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at window.getComputedStyle (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+    at measureScrollbarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:35:32)
+    at getTargetScrollBarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:83:10)
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-table/lib/Table.js:427:71
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/hooks/useLayoutEffect.js:18:12
+    at commitHookEffectListMount (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7) undefined
+Query data cannot be undefined. Please make sure to return a value other than undefined from your query function. Affected query key: ["documents","p1","batch-options"]
+
+ ✓ tests/v14-product.test.tsx (5 tests) 16055ms
+   ✓ v1.4 产品页面 > 工程工作台展示真实统计与完成率（不再二次乘 100） 2147ms
+   ✓ v1.4 产品页面 > 质量中心展示问题、定位与免责声明 2312ms
+   ✓ v1.4 产品页面 > 资料目录中心展示版本与发布状态 1099ms
+   ✓ v1.4 产品页面 > 批量中心展示生成与导出任务及失败重试入口 10314ms
+(node:200274) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/document-editor.test.tsx (2 tests) 1778ms
+   ✓ 资料编辑器结构操作 > 插入行后保存，payload 的 data.__layout 与 cells 同步且保留字段数据 1148ms
+   ✓ 资料编辑器结构操作 > 删除列后保存，payload 中列数、列宽与单元格引用同步 627ms
+(node:200297) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/template-migration.test.tsx > 模板迁移预览 > 选择目标版本后生成只读差异预览并展示新增/变更字段
+Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+    at module.exports (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at window.getComputedStyle (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+    at measureScrollbarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:35:32)
+    at getTargetScrollBarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:83:10)
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-table/lib/Table.js:427:71
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/hooks/useLayoutEffect.js:18:12
+    at commitHookEffectListMount (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7) undefined
+
+stderr | tests/template-migration.test.tsx > 模板迁移预览 > 选择目标版本后生成只读差异预览并展示新增/变更字段
+Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+    at module.exports (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at window.getComputedStyle (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+    at measureScrollbarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:35:32)
+    at getTargetScrollBarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:83:10)
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-table/lib/Table.js:427:71
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/hooks/useLayoutEffect.js:18:12
+    at commitHookEffectListMount (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7) undefined
+
+ ✓ tests/template-migration.test.tsx (1 test) 7864ms
+   ✓ 模板迁移预览 > 选择目标版本后生成只读差异预览并展示新增/变更字段 7861ms
+(node:200325) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/api-client.test.ts (7 tests) 40ms
+(node:200345) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/sheet-virtualization.test.tsx (7 tests) 430ms
+(node:200367) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/utils-format.test.ts (11 tests) 15ms
+(node:200387) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/template-list.test.tsx > 模板列表页 > 只展示真实模板数据与当前版本
+Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+    at module.exports (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at window.getComputedStyle (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+    at measureScrollbarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:35:32)
+    at getTargetScrollBarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:83:10)
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-table/lib/Table.js:427:71
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/hooks/useLayoutEffect.js:18:12
+    at commitHookEffectListMount (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7) undefined
+
+stderr | tests/template-list.test.tsx > 模板列表页 > 系统管理员可见新建入口
+Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+    at module.exports (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at window.getComputedStyle (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+    at measureScrollbarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:35:32)
+    at getTargetScrollBarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:83:10)
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-table/lib/Table.js:427:71
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/hooks/useLayoutEffect.js:18:12
+    at commitHookEffectListMount (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7) undefined
+
+ ✓ tests/template-list.test.tsx (2 tests) 4284ms
+   ✓ 模板列表页 > 只展示真实模板数据与当前版本 1681ms
+   ✓ 模板列表页 > 系统管理员可见新建入口 2600ms
+(node:200412) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/version-history.test.tsx > 版本历史页 > 展示不可变版本列表与当前版本
+Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+    at module.exports (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at window.getComputedStyle (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+    at measureScrollbarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:35:32)
+    at getTargetScrollBarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:83:10)
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-table/lib/Table.js:427:71
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/hooks/useLayoutEffect.js:18:12
+    at commitHookEffectListMount (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7) undefined
+
+stderr | tests/version-history.test.tsx > 版本历史页 > 点击版本行展示快照数据
+Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+    at module.exports (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at window.getComputedStyle (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+    at measureScrollbarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:35:32)
+    at getTargetScrollBarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:83:10)
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-table/lib/Table.js:427:71
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/hooks/useLayoutEffect.js:18:12
+    at commitHookEffectListMount (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7) undefined
+
+stderr | tests/version-history.test.tsx > 版本历史页 > 点击版本行展示快照数据
+Warning: [antd: Descriptions] Sum of column `span` in a line not match `column` of Descriptions.
+Warning: [antd: Descriptions] Sum of column `span` in a line not match `column` of Descriptions.
+
+ ✓ tests/version-history.test.tsx (2 tests) 4168ms
+   ✓ 版本历史页 > 展示不可变版本列表与当前版本 1199ms
+   ✓ 版本历史页 > 点击版本行展示快照数据 2965ms
+(node:200439) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/project-list.test.tsx > 项目列表页 > 渲染项目真实数据与状态
+Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+    at module.exports (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at window.getComputedStyle (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+    at measureScrollbarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:35:32)
+    at getTargetScrollBarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:83:10)
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-table/lib/Table.js:427:71
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/hooks/useLayoutEffect.js:18:12
+    at commitHookEffectListMount (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7) undefined
+
+stderr | tests/project-list.test.tsx > 项目列表页 > 空列表展示明确的空状态而不是假数据
+Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+    at module.exports (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at window.getComputedStyle (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+    at measureScrollbarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:35:32)
+    at getTargetScrollBarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:83:10)
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-table/lib/Table.js:427:71
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/hooks/useLayoutEffect.js:18:12
+    at commitHookEffectListMount (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7) undefined
+
+ ✓ tests/project-list.test.tsx (2 tests) 2494ms
+   ✓ 项目列表页 > 渲染项目真实数据与状态 1564ms
+   ✓ 项目列表页 > 空列表展示明确的空状态而不是假数据 928ms
+(node:200468) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/merge.test.ts (5 tests) 8ms
+(node:200491) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/login-page.test.tsx (2 tests) 5030ms
+   ✓ 登录页 > 空表单提交给出必填提示，不调用接口 1965ms
+   ✓ 登录页 > 登录成功后写入令牌并跳转工作台 3063ms
+(node:200514) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/category-manage.test.tsx (2 tests) 660ms
+   ✓ 资料目录页 > 按树形展示目录及资料数量 537ms
+(node:200538) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/auth-store.test.ts (3 tests) 6ms
+(node:200558) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+stderr | tests/review-tasks.test.tsx > 审核待办页面 > 展示待办任务、会签模式与模板入口
+Error: Not implemented: window.getComputedStyle(elt, pseudoElt)
+    at module.exports (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/not-implemented.js:9:17)
+    at window.getComputedStyle (/home/yao/project/BuildOrder/frontend/node_modules/jsdom/lib/jsdom/browser/Window.js:895:7)
+    at measureScrollbarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:35:32)
+    at getTargetScrollBarSize (/home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/getScrollBarSize.js:83:10)
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-table/lib/Table.js:427:71
+    at /home/yao/project/BuildOrder/frontend/node_modules/rc-util/lib/hooks/useLayoutEffect.js:18:12
+    at commitHookEffectListMount (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:23189:26)
+    at commitPassiveMountOnFiber (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24970:11)
+    at commitPassiveMountEffects_complete (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24930:9)
+    at commitPassiveMountEffects_begin (/home/yao/project/BuildOrder/frontend/node_modules/react-dom/cjs/react-dom.development.js:24917:7) undefined
+
+ ✓ tests/review-tasks.test.tsx (2 tests) 8100ms
+   ✓ 审核待办页面 > 展示待办任务、会签模式与模板入口 6310ms
+   ✓ 审核待办页面 > 空待办展示空表格而不是虚构任务 1788ms
+(node:200586) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/protected-route.test.tsx (3 tests) 73ms
+(node:200606) ExperimentalWarning: localStorage is not available because --localstorage-file was not provided.
+(Use `node --trace-warnings ...` to show where the warning was created)
+ ✓ tests/ui-components.test.tsx (2 tests) 304ms
+
+ Test Files  18 passed (18)
+      Tests  97 passed (97)
+   Start at  21:11:27
+   Duration  103.92s (transform 936ms, setup 2.58s, collect 34.81s, tests 51.68s, environment 9.46s, prepare 1.68s)
+

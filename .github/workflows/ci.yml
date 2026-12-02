@@ -3,13 +3,17 @@ name: CI
 on:
   push:
   pull_request:
+  release:
+    types: [published]
+  workflow_dispatch:
 
 permissions:
   contents: read
 
 concurrency:
   group: ci-${{ github.ref }}
-  cancel-in-progress: true
+  # Tag/Release 证据不可被后续 run 取消；分支可取消旧 run 节省资源。
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
 
 jobs:
   backend-sqlite:
@@ -26,7 +30,7 @@ jobs:
           cache: pip
           cache-dependency-path: backend/requirements.txt
       - name: 安装依赖
-        run: pip install -r requirements.txt
+        run: pip install -r requirements-dev.txt
       - name: pytest
         run: python -m pytest -q
 
@@ -46,6 +50,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/zhuxu_test
+      PG_DRILL_DATABASE_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/zhuxu_drill
     defaults:
       run:
         working-directory: backend
@@ -56,8 +61,29 @@ jobs:
           python-version: "3.13"
           cache: pip
           cache-dependency-path: backend/requirements.txt
+      - name: 安装 PostgreSQL 16 客户端（与 service 主版本一致）
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          /usr/lib/postgresql/16/bin/pg_dump --version
       - name: 安装依赖
-        run: pip install -r requirements.txt
+        run: pip install -r requirements-dev.txt
+      - name: 创建独立 PostgreSQL 灾备演练库
+        run: |
+          python - <<'PY'
+          import psycopg
+          with psycopg.connect("postgresql://postgres:postgres@127.0.0.1:5432/postgres",
+                               autocommit=True) as conn:
+              conn.execute("DROP DATABASE IF EXISTS zhuxu_drill")
+              conn.execute("CREATE DATABASE zhuxu_drill")
+          PY
       - name: 全新迁移 + 降级/再升级回归
         run: |
           alembic upgrade head
@@ -65,8 +91,14 @@ jobs:
           alembic downgrade base
           alembic upgrade head
           alembic check
-      - name: pytest（含 PostgreSQL 并发锁用例）
-        run: python -m pytest -q
+      - name: pytest（真实 PG16，禁止跳过关键用例）
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs 2>&1 | tee /tmp/pg-pytest.log
+          if grep -Eq "^SKIPPED|[0-9]+ skipped" /tmp/pg-pytest.log; then
+            echo "::error::PostgreSQL 关键测试出现 skipped，禁止作为发布证据"
+            exit 1
+          fi
 
   migration-sqlite:
     name: Alembic 迁移往返（SQLite）
@@ -91,6 +123,292 @@ jobs:
           alembic upgrade head
           alembic check
 
+  storage-s3:
+    name: S3 兼容存储集成与故障注入（moto）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements-dev.txt
+      - name: S3 集成测试（真实 boto3 调用，moto 服务端协议仿真）
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs tests/test_v13_s3_storage.py tests/test_v13_storage_ops.py \
+            2>&1 | tee /tmp/s3-pytest.log
+          if grep -Eq "^SKIPPED|[0-9]+ skipped" /tmp/s3-pytest.log; then
+            echo "::error::S3 存储测试出现 skipped，禁止作为发布证据"
+            exit 1
+          fi
+
+  commerce-tests:
+    name: 商业交易状态机与幂等（SQLite）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements-dev.txt
+      - name: 订单 / 验签回调 / 退款 / 对账
+        env:
+          DATABASE_URL: sqlite:///./ci_commerce.db
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs tests/test_v15_commerce.py tests/test_v156_commerce.py \
+            -k "not postgres" 2>&1 | tee /tmp/commerce-pytest.log
+          if grep -Eq "^FAILED|[0-9]+ failed" /tmp/commerce-pytest.log; then exit 1; fi
+      - name: 上传交易测试证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: commerce-tests-${{ github.sha }}
+          path: /tmp/commerce-pytest.log
+          if-no-files-found: warn
+
+  payment-sandbox:
+    name: v1.6.0 外部支付沙箱契约与重放防护
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements-dev.txt
+      - name: 外部 Sandbox 下单 / 回调验签 / 退款 / 重放 / 乱序
+        env:
+          DATABASE_URL: sqlite:///./ci_payment_sandbox.db
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs tests/test_v160_payment_sandbox.py 2>&1 \
+            | tee /tmp/payment-sandbox-pytest.log
+          if grep -Eq "^FAILED|[0-9]+ failed|^SKIPPED|[0-9]+ skipped" /tmp/payment-sandbox-pytest.log; then
+            echo "::error::支付沙箱关键测试失败或跳过，禁止作为发布证据"
+            exit 1
+          fi
+      - name: 上传支付沙箱证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: payment-sandbox-${{ github.sha }}
+          path: /tmp/payment-sandbox-pytest.log
+          if-no-files-found: warn
+
+  financial-audit:
+    name: v1.6.0 独立账务审计
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements-dev.txt
+      - name: 账务一致性 / 异常不自动掩盖 / 审计导出
+        env:
+          DATABASE_URL: sqlite:///./ci_financial_audit.db
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs tests/test_v160_financial_audit.py 2>&1 \
+            | tee /tmp/financial-audit-pytest.log
+          if grep -Eq "^FAILED|[0-9]+ failed|^SKIPPED|[0-9]+ skipped" /tmp/financial-audit-pytest.log; then
+            echo "::error::账务审计测试失败或跳过，禁止作为发布证据"
+            exit 1
+          fi
+          python ../scripts/financial_audit.py --json /tmp/financial-audit.json \
+            --csv /tmp/financial-audit.csv --fail-on P0 2>&1 | tee /tmp/financial-audit-cli.log
+      - name: 上传账务审计证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: financial-audit-${{ github.sha }}
+          path: |
+            /tmp/financial-audit-pytest.log
+            /tmp/financial-audit.json
+            /tmp/financial-audit.csv
+            /tmp/financial-audit-cli.log
+          if-no-files-found: warn
+
+  security-hardening:
+    name: v1.6.0 生产安全加固回归
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements-dev.txt
+      - name: 安全响应头 / 文档暴露 / 生产配置 fail-closed
+        env:
+          DATABASE_URL: sqlite:///./ci_security_hardening.db
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs tests/test_v160_security_hardening.py \
+            tests/test_security.py tests/test_auth_hardening.py 2>&1 \
+            | tee /tmp/security-hardening-pytest.log
+          if grep -Eq "^FAILED|[0-9]+ failed|^SKIPPED|[0-9]+ skipped" /tmp/security-hardening-pytest.log; then
+            echo "::error::安全加固回归失败或跳过，禁止作为发布证据"
+            exit 1
+          fi
+      - name: 上传安全加固证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-hardening-${{ github.sha }}
+          path: /tmp/security-hardening-pytest.log
+          if-no-files-found: warn
+
+  production-readiness:
+    name: v1.6.0 生产准入证据审计
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - name: 安装门禁测试依赖
+        run: pip install -r backend/requirements-dev.txt
+      - name: 生产准入门禁回归（缺证据/外部未验证必须阻断）
+        run: |
+          set -o pipefail
+          cd backend
+          python -m pytest tests/test_v160_production_readiness.py -q 2>&1 \
+            | tee /tmp/production-readiness-tests.log
+      - name: 版本元数据一致性（后端/前端/lock/manifest/文档）
+        run: |
+          set -o pipefail
+          python3 scripts/verify_version_consistency.py --json /tmp/version-consistency.json 2>&1 \
+            | tee /tmp/version-consistency.log
+      - name: 校验证据清单；Tag/Release 缺失真实证据必须阻断
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -o pipefail
+          flag=""
+          if [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ] || [ "$GITHUB_EVENT_NAME" = "release" ]; then
+            flag="--require-production-ready"
+          fi
+          python3 scripts/production_readiness.py $flag 2>&1 \
+            | tee /tmp/production-readiness.log
+      - name: 上传生产准入审计
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-readiness-${{ github.sha }}
+          path: |
+            /tmp/production-readiness-tests.log
+            /tmp/production-readiness.log
+            /tmp/version-consistency.log
+            /tmp/version-consistency.json
+          if-no-files-found: warn
+
+  tenant-ai-tests:
+    name: 多租户对抗与 AI 安全（SQLite）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements-dev.txt
+      - name: 跨租户 IDOR / 权限撤销 / 配额并发 / AI 注入
+        env:
+          DATABASE_URL: sqlite:///./ci_tenant_ai.db
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs tests/test_v15_tenant_security.py tests/test_v15_ai.py \
+            tests/test_v156_ai_billing.py 2>&1 | tee /tmp/tenant-ai-pytest.log
+          if grep -Eq "^FAILED|[0-9]+ failed" /tmp/tenant-ai-pytest.log; then exit 1; fi
+      - name: 上传安全测试证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: tenant-ai-tests-${{ github.sha }}
+          path: /tmp/tenant-ai-pytest.log
+          if-no-files-found: warn
+
+  disaster-recovery-tests:
+    name: 灾备脚本与告警（SQLite 真实恢复）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements-dev.txt
+      - name: 备份校验 / 篡改拒绝 / 保留策略 / 告警
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs tests/test_v15_dr.py 2>&1 | tee /tmp/dr-pytest.log
+          if grep -Eq "^FAILED|[0-9]+ failed" /tmp/dr-pytest.log; then exit 1; fi
+      - name: SQLite 备份 → 破坏 → 恢复端到端
+        run: bash ../scripts/drill_sqlite_restore.sh
+      - name: PostgreSQL 16 WAL 归档 → PITR 隔离演练
+        run: |
+          set -o pipefail
+          PG_BIN=/usr/lib/postgresql/16/bin
+          if [ ! -x "$PG_BIN/initdb" ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-16 \
+              || sudo apt-get install -y -qq postgresql
+          fi
+          if [ ! -x "$PG_BIN/initdb" ]; then
+            PG_BIN="$(dirname "$(find /usr/lib/postgresql -name initdb -type f | sort -V | tail -1)")"
+          fi
+          test -x "$PG_BIN/initdb"
+          PG_BIN="$PG_BIN" bash ../scripts/drill_pg_pitr.sh 2>&1 \
+            | tee /tmp/pg-pitr.log
+      - name: 上传灾备证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dr-tests-${{ github.sha }}
+          path: |
+            /tmp/dr-pytest.log
+            /tmp/pg-pitr.log
+            ${{ github.workspace }}/backups
+            ${{ github.workspace }}/docs/evidence/v1.5.4/pitr_local.json
+          if-no-files-found: warn
+
   templates:
     name: 模板 JSON Schema 与合规校验
     runs-on: ubuntu-latest
@@ -103,7 +421,7 @@ jobs:
       - run: python3 scripts/validate_templates.py --dir templates/starter --schema templates/schemas/template.schema.json
 
   frontend:
-    name: 前端 typecheck / test / build
+    name: 前端 lint / typecheck / test / build
     runs-on: ubuntu-latest
     defaults:
       run:
@@ -116,9 +434,35 @@ jobs:
           cache: npm
           cache-dependency-path: frontend/package-lock.json
       - run: npm ci
+      - run: npm run lint
       - run: npm run typecheck
       - run: npm run test
       - run: npm run build
+
+  browser-e2e:
+    name: 浏览器兼容性 E2E（Chromium/Firefox/WebKit）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: npm run test:e2e
+      - name: 上传浏览器测试报告
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: playwright-report-${{ github.sha }}
+          path: frontend/playwright-report
+          if-no-files-found: warn
+          retention-days: 7
 
   security:
     name: 依赖与静态安全检查
@@ -134,7 +478,7 @@ jobs:
         run: |
           python -m pip install --upgrade pip pip-audit
           pip-audit -r backend/requirements.txt
-      - name: bandit（后端静态扫描）
+      - name: bandit（后端静态扫描，medium 及以上阻断）
         run: |
           pip install bandit
           bandit -q -r backend/app -ll
@@ -146,10 +490,79 @@ jobs:
       - name: npm audit（生产依赖 high/critical）
         working-directory: frontend
         run: npm ci --no-audit --no-fund && npm audit --omit=dev --audit-level=high
-      - name: gitleaks（密钥泄漏扫描）
+      - name: gitleaks（密钥泄漏扫描，固定版本）
         run: |
-          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:latest \
-            detect -s /repo --no-banner --redact -v
+          docker run --rm -v "$PWD:/repo" zricethezav/gitleaks:v8.18.4 \
+            detect -s /repo --no-banner --redact -v --exit-code 1
+
+  backup-restore-sqlite:
+    name: 备份恢复演练（真实 SQLite 恢复）
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: SQLite 备份 → 破坏 → 恢复 → 完整性校验
+        run: bash scripts/drill_sqlite_restore.sh
+
+  backup-restore-postgres:
+    name: 备份恢复演练（真实 PostgreSQL 16）
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+          POSTGRES_DB: zhuxu_test
+        ports: ["5432:5432"]
+        options: >-
+          --health-cmd "pg_isready -U postgres -d zhuxu_test"
+          --health-interval 5s --health-timeout 5s --health-retries 20
+    env:
+      PGHOST: 127.0.0.1
+      PGPORT: "5432"
+      PGUSER: postgres
+      PGPASSWORD: postgres
+      SOURCE_DB: zhuxu_test
+      RESTORE_DB: zhuxu_restore
+      DATABASE_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/zhuxu_test
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - name: 安装 PostgreSQL 16 客户端与后端依赖
+        run: |
+          sudo install -d /usr/share/postgresql-common/pgdg
+          sudo curl -fsSL -o /usr/share/postgresql-common/pgdg/apt.postgresql.org.asc \
+            https://www.postgresql.org/media/keys/ACCC4CF8.asc
+          . /etc/os-release
+          echo "deb [signed-by=/usr/share/postgresql-common/pgdg/apt.postgresql.org.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
+            | sudo tee /etc/apt/sources.list.d/pgdg.list
+          sudo apt-get update
+          sudo apt-get install -y postgresql-client-16
+          echo "/usr/lib/postgresql/16/bin" >> "$GITHUB_PATH"
+          /usr/lib/postgresql/16/bin/psql --version
+          /usr/lib/postgresql/16/bin/pg_dump --version
+          pip install -r backend/requirements-dev.txt
+      - name: 备份 → 独立库恢复 → 一致性校验 → 损坏备份拒绝
+        run: |
+          set -o pipefail
+          bash scripts/drill_pg_restore.sh 2>&1 | tee /tmp/pg-restore-drill.log
+      - name: 上传演练证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: pg-restore-drill-${{ github.sha }}
+          path: |
+            /tmp/pg-restore-drill.log
+            docs/evidence/v1.6.0/pg_restore_drill.json
+          if-no-files-found: warn
 
   docker-compose:
     name: Docker Compose 生产部署冒烟
@@ -167,6 +580,7 @@ jobs:
           SECRET_KEY=$(openssl rand -hex 32)
           CORS_ORIGINS=http://127.0.0.1:8080
           BOOTSTRAP_ADMIN_TOKEN=ci_bootstrap_token_0123456789
+          PAYMENT_WEBHOOK_SECRET=ci_payment_webhook_secret_0123456789abcdef
           VITE_API_BASE_URL=/api/v1
           EOF
       - name: 构建并启动完整 Compose
@@ -229,6 +643,39 @@ jobs:
           done
           [ "$code" = "200" ]
           python3 scripts/ci_smoke.py verify --base-url http://127.0.0.1:8000 --state /tmp/zhuxu-ci-state.json
+      - name: 模拟主机重启：down（保留卷）→ up → 数据仍可读
+        run: |
+          docker compose -f deployment/docker-compose.yml --env-file .env down
+          docker compose -f deployment/docker-compose.yml --env-file .env up -d
+          for i in $(seq 1 80); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/health || true)
+            [ "$code" = "200" ] && break
+            sleep 3
+          done
+          [ "$code" = "200" ]
+          for i in $(seq 1 40); do
+            fcode=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/healthz || true)
+            [ "$fcode" = "200" ] && break
+            sleep 2
+          done
+          [ "$fcode" = "200" ]
+          python3 scripts/ci_smoke.py verify --base-url http://127.0.0.1:8000 --state /tmp/zhuxu-ci-state.json
+      - name: 部署配置缺失必须 fail-closed
+        run: |
+          cat > /tmp/zhuxu-bad.env <<'EOF'
+          ENVIRONMENT=production
+          POSTGRES_DB=zhuxu
+          POSTGRES_USER=zhuxu
+          POSTGRES_PASSWORD=probe
+          SECRET_KEY=probe
+          BOOTSTRAP_ADMIN_TOKEN=probe
+          PAYMENT_WEBHOOK_SECRET=probe
+          EOF
+          if docker compose -f deployment/docker-compose.yml --env-file /tmp/zhuxu-bad.env config >/tmp/zhuxu-bad-config.log 2>&1; then
+            echo "缺少 CORS_ORIGINS 时 compose 未拒绝启动"
+            exit 1
+          fi
+          grep -q "CORS_ORIGINS" /tmp/zhuxu-bad-config.log
       - name: 失败时输出容器日志
         if: failure()
         run: docker compose -f deployment/docker-compose.yml --env-file .env logs --no-color --tail=300
@@ -239,11 +686,87 @@ jobs:
   release-gate:
     name: release-gate
     if: always()
-    needs: [backend-sqlite, backend-postgres, migration-sqlite, templates, frontend, security, docker-compose]
+    needs: [backend-sqlite, backend-postgres, migration-sqlite, storage-s3, commerce-tests, payment-sandbox, financial-audit, security-hardening, production-readiness, tenant-ai-tests, disaster-recovery-tests, templates, frontend, browser-e2e, security, backup-restore-sqlite, backup-restore-postgres, docker-compose]
     runs-on: ubuntu-latest
     steps:
-      - name: 所有关键门禁必须成功
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: 绑定 Commit 与全部关键门禁证据
+        env:
+          NEEDS_JSON: ${{ toJSON(needs) }}
+          GATE_SHA: ${{ github.sha }}
+          GATE_REF: ${{ github.ref }}
+          GATE_EVENT: ${{ github.event_name }}
+          GATE_RUN_ID: ${{ github.run_id }}
+          GATE_RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          GATE_REPO: ${{ github.repository }}
         run: |
-          result='${{ toJSON(needs) }}'
-          echo "$result"
-          echo "$result" | python3 -c "import json,sys; needs=json.load(sys.stdin); failed={k:v.get('result') for k,v in needs.items() if v.get('result')!='success'}; print('发布门禁未通过:', failed) if failed else print('发布门禁全部通过:', ', '.join(sorted(needs))); raise SystemExit(1 if failed else 0)"
+          set -euo pipefail
+          expected="backend-sqlite backend-postgres migration-sqlite storage-s3 commerce-tests payment-sandbox financial-audit security-hardening production-readiness tenant-ai-tests disaster-recovery-tests templates frontend browser-e2e security backup-restore-sqlite backup-restore-postgres docker-compose"
+          export EXPECTED_JOBS="$expected"
+          python3 - <<'PY'
+          import json, os, subprocess, sys
+
+          needs = json.loads(os.environ["NEEDS_JSON"])
+          expected = set(os.environ["EXPECTED_JOBS"].split())
+          present = set(needs)
+          problems = []
+          missing = sorted(expected - present)
+          if missing:
+              problems.append(f"缺失关键 Job: {missing}")
+          results = {k: v.get("result") for k, v in needs.items()}
+          for name in sorted(expected & present):
+              if results[name] != "success":
+                  problems.append(f"{name}={results[name]}（仅 success 可作为发布证据）")
+          head = subprocess.check_output(["git", "rev-parse", "HEAD"], text=True).strip()
+          sha = os.environ["GATE_SHA"]
+          if head != sha:
+              problems.append(f"工作树 HEAD={head} 与触发 Commit={sha} 不一致")
+          ref = os.environ["GATE_REF"]
+          if ref.startswith("refs/tags/"):
+              tagged = subprocess.check_output(
+                  ["git", "rev-parse", f"{ref}^{{commit}}"], text=True).strip()
+              if tagged != sha:
+                  problems.append(f"Tag {ref} 指向 {tagged}，与门禁 Commit {sha} 不一致")
+          evidence = {
+              "repository": os.environ["GATE_REPO"],
+              "commit_sha": sha,
+              "git_head": head,
+              "ref": ref,
+              "event": os.environ["GATE_EVENT"],
+              "run_id": os.environ["GATE_RUN_ID"],
+              "run_url": os.environ["GATE_RUN_URL"],
+              "expected_jobs": sorted(expected),
+              "job_results": results,
+              "passed": not problems,
+              "problems": problems,
+          }
+          with open("/tmp/release-gate.json", "w", encoding="utf-8") as fh:
+              json.dump(evidence, fh, ensure_ascii=False, indent=2)
+          summary = os.environ.get("GITHUB_STEP_SUMMARY")
+          if summary:
+              with open(summary, "a", encoding="utf-8") as fh:
+                  fh.write("## Release Gate\n\n")
+                  fh.write(f"- Commit: `{sha}`\n- Ref: `{ref}`\n- Run: {os.environ['GATE_RUN_URL']}\n")
+                  fh.write(f"- 结论: **{'PASS' if not problems else 'FAIL'}**\n\n")
+                  for name in sorted(results):
+                      fh.write(f"- {name}: `{results[name]}`\n")
+                  if problems:
+                      fh.write("\n### 阻断原因\n")
+                      for p in problems:
+                          fh.write(f"- {p}\n")
+          print(json.dumps(evidence, ensure_ascii=False, indent=2))
+          if problems:
+              for p in problems:
+                  print(f"::error::{p}")
+              sys.exit(1)
+          print("release-gate: 全部关键 Job 成功，Commit/Ref 证据一致")
+          PY
+      - name: 上传门禁证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: release-gate-${{ github.sha }}
+          path: /tmp/release-gate.json
+          if-no-files-found: warn

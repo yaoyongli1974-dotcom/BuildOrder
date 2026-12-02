@@ -10,7 +10,9 @@ from app import models  # noqa: F401  确保所有模型已注册到元数据
 config = context.config
 if config.config_file_name is not None:
     fileConfig(config.config_file_name)
-config.set_main_option("sqlalchemy.url", settings.DATABASE_URL)
+# ConfigParser 会对 % 做插值；DATABASE_URL 中的百分号编码（如密码 @ → %40）
+# 必须转义，否则生产环境执行 alembic 时会在连接前直接失败。
+config.set_main_option("sqlalchemy.url", settings.DATABASE_URL.replace("%", "%%"))
 target_metadata = Base.metadata
 
 

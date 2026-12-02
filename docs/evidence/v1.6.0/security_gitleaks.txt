@@ -1,0 +1,1 @@
+gitleaks: NOT_VERIFIED (local binary unavailable; CI security job pins v8.18.4)

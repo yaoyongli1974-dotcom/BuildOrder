@@ -35,8 +35,11 @@ def test_auth_and_token_security():
         assert new_tokens["refresh_token"] != tokens["refresh_token"]
         r = c.post(f"{BASE}/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
         assert r.status_code == 401
+        # 重放检测会撤销该用户全部会话：刚轮换出的访问令牌也必须立即失效，
+        # 不能继续用旧 access token 调用登出等受保护接口。
         r = c.post(f"{BASE}/auth/logout", headers=auth(new_tokens["access_token"]))
-        assert r.status_code == 200
+        assert r.status_code == 401
+        assert r.json()["error"]["code"] == "SESSION_REVOKED"
         r = c.post(f"{BASE}/auth/refresh", json={"refresh_token": new_tokens["refresh_token"]})
         assert r.status_code == 401
 
@@ -105,7 +108,7 @@ def test_template_validation_and_version_rules():
         r = c.post(f"{BASE}/templates", json=good, headers=auth(admin))
         assert r.status_code == 201, r.text
         tid = r.json()["id"]
-        assert r.json()["status"] == "active"
+        assert r.json()["status"] == "published"
         # 新版本递增，历史版本保持
         r = c.post(f"{BASE}/templates/{tid}/versions", json={
             **good, "field_schema": {"fields": [
@@ -115,7 +118,7 @@ def test_template_validation_and_version_rules():
         assert r.status_code == 201 and r.json()["version"] == 2, r.text
         versions = c.get(f"{BASE}/templates/{tid}/versions", headers=auth(admin)).json()
         assert {v["version"] for v in versions} == {1, 2}
-        assert sum(1 for v in versions if v["status"] == "active") == 1
+        assert sum(1 for v in versions if v["status"] == "published") == 1
 
 
 def test_input_validation_and_file_safety():

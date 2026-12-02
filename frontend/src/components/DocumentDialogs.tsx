@@ -22,7 +22,7 @@ interface BaseProps {
 function useActiveTemplates() {
   return useQuery({
     queryKey: ['templates', 'active-options'],
-    queryFn: () => templatesApi.list({ status: 'active', page: 1, page_size: 200 }),
+    queryFn: () => templatesApi.list({ status: 'published', effective_only: true, page: 1, page_size: 200 }),
   });
 }
 
@@ -40,7 +40,7 @@ function TemplateVersionPicker({
     queryFn: () => templatesApi.get(templateId!),
     enabled: Boolean(templateId),
   });
-  const versions = (data?.versions || []).filter((v) => v.status === 'active');
+  const versions = (data?.versions || []).filter((v) => v.status === 'active' || v.status === 'published');
   useEffect(() => {
     if (!value && versions.length) onChange(versions[0].id);
   }, [versions, value, onChange]);
@@ -143,7 +143,7 @@ export function CreateDocumentModal({
       open={open}
       onCancel={close}
       footer={null}
-      destroyOnClose
+      destroyOnHidden
       width={560}
     >
       {(!templates?.items.length && !isLoading) && (
@@ -391,7 +391,7 @@ export function CopyDocumentModal({
       title="复制资料"
       open={open}
       onCancel={close}
-      destroyOnClose
+      destroyOnHidden
       footer={[
         <Button key="cancel" onClick={close}>取消</Button>,
         <Button key="ok" type="primary" loading={mutation.isPending} onClick={() => mutation.mutate()}>复制</Button>,
@@ -455,7 +455,7 @@ export function MoveDocumentModal({
       title="移动资料"
       open={open}
       onCancel={close}
-      destroyOnClose
+      destroyOnHidden
       footer={[
         <Button key="cancel" onClick={close}>取消</Button>,
         <Button key="ok" type="primary" loading={mutation.isPending} onClick={() => mutation.mutate()}>移动</Button>,

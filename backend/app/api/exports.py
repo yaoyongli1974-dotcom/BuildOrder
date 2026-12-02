@@ -8,7 +8,7 @@ from app.core.errors import err
 from app.models.export import ExportJob
 from app.schemas.export import ExportOut
 from app.services import export_service
-from app.services.permission import get_document_access, check_project_access
+from app.services.permission import get_document_access, check_project_permission
 from app.services.storage import storage
 
 router = APIRouter(tags=["导入导出"])
@@ -20,7 +20,8 @@ def export_xlsx(document_id: str, request: Request, db: Session = Depends(get_db
     from sqlalchemy import select
     from app.models.document import DocumentData
     from app.models.template import TemplateVersion
-    doc, _ = get_document_access(db, user, document_id)
+    doc, project = get_document_access(db, user, document_id)
+    check_project_permission(db, user, doc.project_id, "export")
     dd = db.execute(select(DocumentData).where(DocumentData.document_id == doc.id)).scalar_one_or_none()
     ver = db.get(TemplateVersion, doc.template_version_id)
     if dd is None or ver is None:
@@ -34,7 +35,8 @@ def export_pdf(document_id: str, request: Request, db: Session = Depends(get_db)
                user=Depends(get_current_user)):
     from sqlalchemy import select
     from app.models.document import DocumentData
-    doc, _ = get_document_access(db, user, document_id)
+    doc, project = get_document_access(db, user, document_id)
+    check_project_permission(db, user, doc.project_id, "export")
     dd = db.execute(select(DocumentData).where(DocumentData.document_id == doc.id)).scalar_one_or_none()
     from app.models.template import TemplateVersion
     from app.models.project import Project
@@ -51,9 +53,11 @@ def download_export(export_id: str, db: Session = Depends(get_db), user=Depends(
     job = db.get(ExportJob, export_id)
     if not job:
         err(404, "EXPORT_NOT_FOUND", "导出记录不存在")
-    check_project_access(db, user, job.project_id)
+    check_project_permission(db, user, job.project_id, "export")
     if job.status != "done":
         err(409, "EXPORT_NOT_READY", "导出尚未完成")
     path = storage.path_for(job.file_path)
     media = "application/pdf" if job.export_type == "pdf" else "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
-    return FileResponse(path, filename=job.file_name, media_type=media)
+    from starlette.background import BackgroundTask
+    return FileResponse(path, filename=job.file_name, media_type=media,
+                        background=BackgroundTask(storage.discard_materialized, path))

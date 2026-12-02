@@ -11,6 +11,8 @@ __pycache__/
 !.env.example
 # 运行时数据
 *.db
+*.db-wal
+*.db-shm
 *.sqlite3
 *.log
 logs/*

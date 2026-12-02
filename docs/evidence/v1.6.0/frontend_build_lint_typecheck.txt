@@ -1,0 +1,114 @@
+
+> zhuxu-frontend@1.6.0 lint
+> eslint src tests --max-warnings 50
+
+
+/home/yao/project/BuildOrder/frontend/src/App.tsx
+  41:14  warning  Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components
+
+/home/yao/project/BuildOrder/frontend/src/components/AppLayout.tsx
+   50:14  warning  Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components
+  191:17  warning  Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components
+
+/home/yao/project/BuildOrder/frontend/src/components/SheetTable.tsx
+  615:17  warning  Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components
+  636:17  warning  Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components
+
+/home/yao/project/BuildOrder/frontend/src/components/ui.tsx
+  135:17  warning  Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components
+  150:17  warning  Fast refresh only works when a file only exports components. Use a new file to share constants or functions between components  react-refresh/only-export-components
+
+/home/yao/project/BuildOrder/frontend/src/pages/DocumentEditor.tsx
+  319:9  warning  The 'fields' logical expression could make the dependencies of useMemo Hook (at line 853) change on every render. To fix this, wrap the initialization of 'fields' in its own useMemo() Hook  react-hooks/exhaustive-deps
+
+/home/yao/project/BuildOrder/frontend/src/pages/StructureManage.tsx
+  40:9  warning  The 'nodes' logical expression could make the dependencies of useMemo Hook (at line 41) change on every render. To fix this, wrap the initialization of 'nodes' in its own useMemo() Hook  react-hooks/exhaustive-deps
+
+✖ 9 problems (0 errors, 9 warnings)
+
+
+> zhuxu-frontend@1.6.0 typecheck
+> tsc --noEmit -p tsconfig.json
+
+
+> zhuxu-frontend@1.6.0 build
+> tsc -b && vite build
+
+vite v5.4.21 building for production...
+transforming...
+✓ 3153 modules transformed.
+rendering chunks...
+computing gzip size...
+dist/index.html                                0.51 kB │ gzip:   0.35 kB
+dist/assets/index-d4y7r-YI.css                11.86 kB │ gzip:   3.30 kB
+dist/assets/ProjectTabs-Ctop-lpz.js            0.30 kB │ gzip:   0.24 kB
+dist/assets/ArrowRightOutlined-DTJqAI2z.js     0.52 kB │ gzip:   0.40 kB
+dist/assets/DownloadOutlined-BqjtP_Su.js       0.60 kB │ gzip:   0.41 kB
+dist/assets/DeleteOutlined-FcKkTIlr.js         0.64 kB │ gzip:   0.45 kB
+dist/assets/CheckCircleOutlined-Cl_KPxy9.js    0.69 kB │ gzip:   0.46 kB
+dist/assets/ImportOutlined-BZw0hgry.js         0.70 kB │ gzip:   0.47 kB
+dist/assets/billing-C93ekBN7.js                0.76 kB │ gzip:   0.37 kB
+dist/assets/EyeOutlined-BbeN0pyi.js            0.77 kB │ gzip:   0.50 kB
+dist/assets/SearchOutlined-DJI8qGhC.js         0.81 kB │ gzip:   0.51 kB
+dist/assets/projects-tDBcqM7j.js               0.87 kB │ gzip:   0.41 kB
+dist/assets/templates-s7PgNRS7.js              1.30 kB │ gzip:   0.59 kB
+dist/assets/AuditLog-c5rpPu3Z.js               2.08 kB │ gzip:   1.28 kB
+dist/assets/Register-56qx4zta.js               2.20 kB │ gzip:   1.17 kB
+dist/assets/product-DyWp4fsp.js                2.34 kB │ gzip:   0.77 kB
+dist/assets/Login-BBkS25Ka.js                  2.42 kB │ gzip:   1.43 kB
+dist/assets/documents-Dqzo0eyV.js              2.65 kB │ gzip:   0.79 kB
+dist/assets/AttachmentManage-Da77QfNe.js       3.08 kB │ gzip:   1.82 kB
+dist/assets/useMutation-B44xVjd8.js            3.17 kB │ gzip:   1.28 kB
+dist/assets/ReviewTasks-Ch54PELd.js            3.27 kB │ gzip:   1.74 kB
+dist/assets/Members-BQb3rl5t.js                3.47 kB │ gzip:   2.06 kB
+dist/assets/row-C6x5jqSb.js                    3.55 kB │ gzip:   1.55 kB
+dist/assets/VersionHistory-Cr4X3Lui.js         3.64 kB │ gzip:   1.95 kB
+dist/assets/ProjectList-CclFyeX_.js            3.71 kB │ gzip:   1.95 kB
+dist/assets/Analytics-B9W8YVS_.js              4.00 kB │ gzip:   1.82 kB
+dist/assets/index-DogVH9na.js                  4.32 kB │ gzip:   1.73 kB
+dist/assets/CategoryManage-BavnP60H.js         4.48 kB │ gzip:   2.21 kB
+dist/assets/index-DNgt8rfY.js                  4.71 kB │ gzip:   2.01 kB
+dist/assets/ProjectForm-DhszmYMo.js            5.24 kB │ gzip:   2.35 kB
+dist/assets/useForm-DfuYKX0b.js                5.35 kB │ gzip:   2.40 kB
+dist/assets/StructureManage-MMAENE2-.js        5.53 kB │ gzip:   2.82 kB
+dist/assets/QualityCenter-hpIVwc_6.js          5.96 kB │ gzip:   3.04 kB
+dist/assets/DocumentPreview-BjUu5Ajz.js        6.00 kB │ gzip:   2.76 kB
+dist/assets/index-kwPWbREr.js                  6.35 kB │ gzip:   2.67 kB
+dist/assets/Billing-9PpifOkt.js                6.51 kB │ gzip:   3.39 kB
+dist/assets/Input-B34-2ZyM.js                  6.72 kB │ gzip:   2.72 kB
+dist/assets/ProjectWorkbench-OavbRtfC.js       6.85 kB │ gzip:   3.25 kB
+dist/assets/CatalogCenter-B9sijp8A.js          7.18 kB │ gzip:   3.51 kB
+dist/assets/Organizations-DtQqzpdN.js          7.28 kB │ gzip:   3.02 kB
+dist/assets/TemplateMigration-D3fKrhW9.js      7.32 kB │ gzip:   3.42 kB
+dist/assets/MigrationJobs-BX9BIN8-.js          8.14 kB │ gzip:   3.36 kB
+dist/assets/DocumentDialogs-DaSuB2_o.js        8.17 kB │ gzip:   3.45 kB
+dist/assets/ProjectDetail-BrEyFKmz.js          8.51 kB │ gzip:   3.87 kB
+dist/assets/TemplateList-5U9502uh.js           8.91 kB │ gzip:   3.69 kB
+dist/assets/useQuery-PzZGBccU.js               9.50 kB │ gzip:   3.40 kB
+dist/assets/BatchCenter-pGQQ60fC.js            9.61 kB │ gzip:   4.41 kB
+dist/assets/index-BE5PAIgO.js                  9.95 kB │ gzip:   3.01 kB
+dist/assets/index-Bh9N7Aig.js                 10.84 kB │ gzip:   4.47 kB
+dist/assets/index-CnOwUWw3.js                 11.06 kB │ gzip:   3.99 kB
+dist/assets/Settings-CbWADtHx.js              11.33 kB │ gzip:   4.60 kB
+dist/assets/TemplateDetail-CgqhH_Tm.js        14.90 kB │ gzip:   5.76 kB
+dist/assets/progress-C-uzcfKY.js              16.28 kB │ gzip:   5.94 kB
+dist/assets/tableOps-DwkHPpBQ.js              19.05 kB │ gzip:   7.55 kB
+dist/assets/Pagination-pwZRaItW.js            24.09 kB │ gzip:   7.29 kB
+dist/assets/index-CUtGodM0.js                 24.45 kB │ gzip:   8.77 kB
+dist/assets/index-CRtHQfc4.js                 24.57 kB │ gzip:   8.41 kB
+dist/assets/Orders-DDWBIbc7.js                26.49 kB │ gzip:  10.42 kB
+dist/assets/Dashboard-DIF5DmbG.js             27.96 kB │ gzip:   8.50 kB
+dist/assets/InboxOutlined-Damgza0H.js         35.79 kB │ gzip:  12.80 kB
+dist/assets/DocumentEditor-DX6H9M0o.js        46.69 kB │ gzip:  18.16 kB
+dist/assets/index-qAcmm33n.js                 57.12 kB │ gzip:  18.60 kB
+dist/assets/index-Cptg7mN1.js                 77.46 kB │ gzip:  25.72 kB
+dist/assets/ui-kB7FM1m-.js                    97.60 kB │ gzip:  31.12 kB
+dist/assets/index-DT_o8kFq.js                106.91 kB │ gzip:  34.63 kB
+dist/assets/Table-Cvr_JMTE.js                112.27 kB │ gzip:  37.14 kB
+dist/assets/index-BefigJyK.js                744.95 kB │ gzip: 241.38 kB
+
+(!) Some chunks are larger than 500 kB after minification. Consider:
+- Using dynamic import() to code-split the application
+- Use build.rollupOptions.output.manualChunks to improve chunking: https://rollupjs.org/configuration-options/#output-manualchunks
+- Adjust chunk size limit for this warning via build.chunkSizeWarningLimit.
+✓ built in 8.59s

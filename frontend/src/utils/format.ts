@@ -22,6 +22,9 @@ export const STATUS_LABELS: Record<string, string> = {
   editing: '编制中',
   completed: '已完成',
   published: '已发布',
+  review: '审核中',
+  deprecated: '已废止',
+  disabled: '已停用',
 };
 
 export const ROLE_LABELS: Record<string, string> = {

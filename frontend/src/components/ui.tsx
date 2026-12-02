@@ -43,6 +43,9 @@ export function StatusTag({ status }: { status?: string }) {
   const colors: Record<string, string> = {
     active: 'green',
     published: 'green',
+    review: 'gold',
+    deprecated: 'volcano',
+    disabled: 'default',
     completed: 'green',
     editing: 'blue',
     draft: 'default',

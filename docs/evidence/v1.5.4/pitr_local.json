@@ -1,0 +1,21 @@
+{
+  "status": "PASS",
+  "scope": "local-isolated-postgresql-16",
+  "checked_at": "2026-12-02T08:12:09+00:00",
+  "recovery_target_time": "2026-12-02 08:12:06.705382+00",
+  "archived_wal_count": 4,
+  "base_backup_seconds": 95,
+  "recovery_seconds": 1,
+  "timeline_after_promote": 2,
+  "rows": {
+    "before_base": 1,
+    "after_base": 1,
+    "after_target": 0
+  },
+  "markers_after_recovery": "before_base,after_base",
+  "work_dir": "/tmp/opencode/pitr_drill",
+  "source_port": 55440,
+  "target_port": 55441,
+  "rpo_note": "演练目标时间之后写入的 after_target 被正确丢弃；生产 RPO 取决于 archive_timeout/归档延迟。",
+  "rto_note": "recovery_seconds 仅为本机隔离集群从启动恢复到可查询的耗时，不代表生产 RTO。"
+}

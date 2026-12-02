@@ -40,8 +40,8 @@ npm run build        # 产物 frontend/dist
 ```
 
 开发环境中 nginx 未启用，Vite 开发服务器已把 `/api` 代理到 `http://127.0.0.1:8000`
-（见 `frontend/vite.config.ts`）。前端源码与 11 组测试用例均在仓库内，CI 会执行完整的
-typecheck、test 与 build（见 `docs/testing.md`）。
+（见 `frontend/vite.config.ts`）。前端源码与 14 个测试文件（75 用例）均在仓库内，CI 会执行
+lint、typecheck、test 与 build（见 `docs/testing.md`）。
 
 ## 数据库迁移
 
@@ -62,10 +62,10 @@ typecheck、test 与 build（见 `docs/testing.md`）。
 | --- | --- |
 | `backend/app/api/` | 路由：认证、项目、结构、模板、资料、导出、附件、审计 |
 | `backend/app/schemas/` | 请求/响应 Pydantic 模型 |
-| `backend/app/services/` | 业务：模板校验、资料版本、自动填充、表格布局、存储、Excel/PDF 导出 |
+| `backend/app/services/` | 业务：模板治理、公式/规则引擎、资料版本、版本迁移、自动填充、表格布局、存储、Excel/PDF 导出 |
 | `frontend/src/utils/tableOps.ts` | 前端表格结构纯函数：行列/合并/校验，与后端布局语义对齐 |
 | `backend/app/core/` | 配置、数据库会话、依赖、错误、审计、中间件、安全 |
-| `backend/tests/` | E2E 真实业务闭环测试 |
+| `backend/tests/` | E2E、公式安全、治理/规则/迁移、PostgreSQL 并发测试 |
 | `templates/starter/` | 原创示例模板 JSON（导入数据源） |
 | `templates/schemas/` | 模板 JSON Schema（Draft 2020-12） |
 | `scripts/` | 模板校验/导入、备份/恢复 |
@@ -95,8 +95,30 @@ typecheck、test 与 build（见 `docs/testing.md`）。
 - 旧资料仅有 `data.__merges` 时必须继续可读：与模板合并冲突的旧项跳过，不拒绝保存；
 - 修改布局语义时，必须同时更新后端校验、`tableOps.ts`、PDF/XLSX 导出和回归测试。
 
+## 模板治理与公式约定
+
+1. 已发布模板版本不可修改；字段/规则/公式调整必须 `POST /templates/{id}/versions` 创建新版本；
+2. 发布前必须通过 Schema、布局、规则、公式校验；发布时冻结 `metadata_snapshot`；
+3. 模板可见性只有 `public/private`；非管理员看不到他人私有模板；
+4. `deprecated/disabled` 必须填写状态原因；停用后禁止新建资料，历史资料仍可编辑导出；
+5. 公式只存表达式字符串，由 `formula_service` 的 Lexer/Parser/AST 解析，禁止 `eval/exec`；
+6. 公式结果存 `formula_results`，原始输入 `cells` 不被覆盖；PDF/XLSX 用 `effective_cells`；
+7. 新增函数必须加入白名单、参数校验、单元测试和安全测试，不得直接调用 Python 内置函数；
+8. 规则问题统一由 `rule_service.validate_document_data` 生成，禁止在 API/前端另建校验逻辑。
+
+## 历史资料迁移约定
+
+- 资料默认绑定原模板版本，模板升级不会自动改历史资料；
+- 预览接口只读，不写 `document_migrations` 或资料表；
+- 执行迁移必须锁定资料、校验 `expected_version`、重新分析、单事务提交；
+- 迁移生成新的 `document_versions`，旧版本快照不可修改；
+- 字段转换失败、目标必填缺失、非空未映射字段、目标规则/公式失败都必须阻止迁移；
+- 迁移记录含来源/目标模板版本、来源/目标数据版本、映射、校验结果、操作者与时间。
+
 ## 安全提示
 
 - 生产必须设置长随机 `SECRET_KEY`（`.env`），否则应用以 production 模式启动会直接报错；
 - 上传文件限制 20MB，Excel 导入限制 5000 行/200 列并校验压缩包安全性；
-- 规则表达式只支持受控比较，不执行任意 Python 代码。
+- 规则表达式只支持受控比较，不执行任意 Python 代码；公式由专用解析器执行；
+- 公式上限：长度 500、AST 200 节点、深度 20、引用 100、单区域 2000 格、参数 20；
+- 前端 lint 使用 ESLint 9 + TypeScript + React Hooks，CI 中 `--max-warnings 50`。

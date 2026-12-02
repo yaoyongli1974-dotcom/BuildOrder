@@ -10,11 +10,12 @@ from app.core.deps import get_current_user
 from app.core.errors import err
 from app.models.document import Document, DocumentCategory, DocumentVersion
 from app.schemas.common import MessageOut, Page
+from app.schemas.migration import MigrationOut, MigrationPreviewIn, MigrationRunIn
 from app.schemas.document import (
     BatchIds, CategoryIn, CategoryOut, CopyIn, DocumentCreate, DocumentDetail,
     DocumentOut, DocumentSaveIn, DocumentVersionOut, MoveIn, ValidateOut,
 )
-from app.services import document_service, xlsx_service
+from app.services import document_service, migration_service, xlsx_service
 from app.services.permission import (
     check_project_access, check_project_writable, get_document_access,
 )
@@ -137,6 +138,32 @@ def patch_document(document_id: str, payload: dict, request: Request,
     from app.services.permission import check_project_writable
     doc, project = get_document_access(db, user, document_id, "editor")
     check_project_writable(project, user)
+    # 与 save_document 相同的行锁：可选版本检查 + 更新必须在同一临界区，
+    # 否则两个并发 PATCH 可能同时通过检查并互相覆盖。
+    locked = db.execute(
+        select(Document).where(Document.id == doc.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one_or_none()
+    if locked is not None:
+        doc = locked
+    # 可选乐观锁：状态/属性更新传入当前 version 时，过期请求返回 409 而不是静默覆盖。
+    expected = payload.get("version")
+    if expected is not None:
+        try:
+            expected_version = int(expected)
+        except (TypeError, ValueError):
+            err(422, "INVALID_VERSION", "version 必须为整数")
+        if expected_version != doc.version:
+            from app.core import metrics
+            metrics.inc("document_patch_conflicts_total")
+            err(409, "VERSION_CONFLICT", "资料已被其他操作修改，请刷新后重试", {
+                "conflict_type": "stale_version",
+                "client_version": expected_version,
+                "server_version": doc.version,
+                "server_updated_at": doc.updated_at.isoformat() if doc.updated_at else None,
+                "document": {"title": doc.title, "code": doc.code, "status": doc.status},
+            })
     allowed = {"title", "code", "status"}
     for k, v in payload.items():
         if k in allowed:
@@ -180,6 +207,30 @@ def validate_document(document_id: str, db: Session = Depends(get_db), user=Depe
     return document_service.validate_document(db, doc)
 
 
+@router.post("/documents/{document_id}/migrations/preview", summary="模板升级迁移预览（只读）")
+def preview_migration(document_id: str, payload: MigrationPreviewIn,
+                      db: Session = Depends(get_db), user=Depends(get_current_user)):
+    doc, _ = get_document_access(db, user, document_id, "editor")
+    return migration_service.preview(db, user, doc, payload.target_template_version_id, payload.mapping)
+
+
+@router.post("/documents/{document_id}/migrations", response_model=MigrationOut, summary="执行模板升级迁移")
+def run_migration(document_id: str, payload: MigrationRunIn, request: Request,
+                  db: Session = Depends(get_db), user=Depends(get_current_user)):
+    doc, project = get_document_access(db, user, document_id, "editor")
+    check_project_writable(project, user)
+    return migration_service.run(db, user, doc, payload.target_template_version_id,
+                                 payload.mapping, payload.expected_version,
+                                 payload.reason, request)
+
+
+@router.get("/documents/{document_id}/migrations", response_model=list[MigrationOut], summary="资料迁移记录")
+def list_migrations(document_id: str, db: Session = Depends(get_db),
+                    user=Depends(get_current_user)):
+    doc, _ = get_document_access(db, user, document_id)
+    return migration_service.list_migrations(db, doc)
+
+
 @router.get("/documents/{document_id}/versions", response_model=list[DocumentVersionOut], summary="版本列表")
 def list_versions(document_id: str, db: Session = Depends(get_db), user=Depends(get_current_user)):
     doc, _ = get_document_access(db, user, document_id)
@@ -199,7 +250,8 @@ def copy_document(document_id: str, payload: CopyIn, request: Request,
                   db: Session = Depends(get_db), user=Depends(get_current_user)):
     doc, _ = get_document_access(db, user, document_id, "editor")
     if payload.target_project_id:
-        check_project_access(db, user, payload.target_project_id, "editor")
+        target = check_project_access(db, user, payload.target_project_id, "editor")
+        check_project_writable(target, user)
     new_doc = document_service.copy_document(db, user, doc, payload, request)
     return _out(new_doc)
 
@@ -220,7 +272,8 @@ def batch_documents(payload: BatchIds, request: Request, db: Session = Depends(g
         err(404, "DOCUMENT_NOT_FOUND", "部分资料不存在")
     project_ids = {d.project_id for d in docs}
     for pid in project_ids:
-        check_project_access(db, user, pid, "editor")
+        project = check_project_access(db, user, pid, "editor")
+        check_project_writable(project, user)
     for d in docs:
         if payload.target_category_id:
             c = db.get(DocumentCategory, payload.target_category_id)

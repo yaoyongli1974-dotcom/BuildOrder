@@ -9,7 +9,7 @@ from __future__ import annotations
 import re
 from typing import Any
 
-MAX_ROWS = 500
+MAX_ROWS = 5000
 MAX_COLS = 100
 MAX_MERGE_CELLS = 2000
 ALLOWED_CELL_TYPES = {"text", "date", "number", "signature", "select"}

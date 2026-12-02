@@ -51,10 +51,10 @@ export const projectsApi = {
       body: { user_id: userId, role },
     }),
 
-  updateMember: (projectId: string, memberId: string, role: Member['role']) =>
+  updateMember: (projectId: string, memberId: string, role: Member['role'], permissions?: Record<string, boolean>) =>
     request<Member>(`/projects/${projectId}/members/${memberId}`, {
       method: 'PATCH',
-      body: { role },
+      body: { role, ...(permissions ? { permissions } : {}) },
     }),
 
   removeMember: (projectId: string, memberId: string) =>

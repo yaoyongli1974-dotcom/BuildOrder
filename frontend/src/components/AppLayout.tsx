@@ -3,13 +3,17 @@ import { Avatar, Button, Dropdown, Layout, Menu, Typography, message } from 'ant
 import {
   AppstoreOutlined,
   AuditOutlined,
+  BarChartOutlined,
   BookOutlined,
+  CreditCardOutlined,
   DatabaseOutlined,
   FileTextOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
   SettingOutlined,
+  ShoppingCartOutlined,
+  TagsOutlined,
   TeamOutlined,
   UserOutlined,
 } from '@ant-design/icons';
@@ -27,19 +31,30 @@ interface NavItem {
   icon: React.ReactNode;
   label: string;
   path: string;
+  adminOnly?: boolean;
 }
 
 const NAV_ITEMS: NavItem[] = [
   { key: 'dashboard', icon: <AppstoreOutlined />, label: '工作台', path: '/' },
   { key: 'projects', icon: <DatabaseOutlined />, label: '工程项目', path: '/projects' },
   { key: 'templates', icon: <BookOutlined />, label: '资料模板', path: '/templates' },
+  { key: 'catalogs', icon: <TagsOutlined />, label: '资料目录', path: '/catalogs' },
+  { key: 'reviews', icon: <AuditOutlined />, label: '审核待办', path: '/reviews' },
+  { key: 'organizations', icon: <TeamOutlined />, label: '企业组织', path: '/organizations' },
+  { key: 'billing', icon: <CreditCardOutlined />, label: '套餐权益', path: '/billing' },
+  { key: 'orders', icon: <ShoppingCartOutlined />, label: '订单支付', path: '/orders' },
+  { key: 'analytics', icon: <BarChartOutlined />, label: '运营统计', path: '/admin/analytics', adminOnly: true },
   { key: 'settings', icon: <SettingOutlined />, label: '用户设置', path: '/settings' },
 ];
 
 export const PROJECT_NAV_ITEMS: NavItem[] = [
   { key: 'detail', icon: <FileTextOutlined />, label: '项目概览', path: '' },
-  { key: 'structure', icon: <AppstoreOutlined />, label: '工程结构', path: '/structure' },
+  { key: 'workbench', icon: <AppstoreOutlined />, label: '工程工作台', path: '/workbench' },
   { key: 'categories', icon: <FileTextOutlined />, label: '资料目录', path: '/categories' },
+  { key: 'quality', icon: <AuditOutlined />, label: '质量检查', path: '/quality' },
+  { key: 'batches', icon: <DatabaseOutlined />, label: '批量编制', path: '/batches' },
+  { key: 'structure', icon: <AppstoreOutlined />, label: '工程结构', path: '/structure' },
+  { key: 'migration-jobs', icon: <DatabaseOutlined />, label: '批量迁移', path: '/migration-jobs' },
   { key: 'members', icon: <TeamOutlined />, label: '成员权限', path: '/members' },
   { key: 'audit', icon: <AuditOutlined />, label: '操作审计', path: '/audit' },
 ];
@@ -59,6 +74,12 @@ export function AppLayout() {
     }
     if (location.pathname.startsWith('/projects')) return 'projects';
     if (location.pathname.startsWith('/templates')) return 'templates';
+    if (location.pathname.startsWith('/reviews')) return 'reviews';
+    if (location.pathname.startsWith('/organizations')) return 'organizations';
+    if (location.pathname.startsWith('/catalogs')) return 'catalogs';
+    if (location.pathname.startsWith('/billing')) return 'billing';
+    if (location.pathname.startsWith('/orders')) return 'orders';
+    if (location.pathname.startsWith('/admin/analytics')) return 'analytics';
     if (location.pathname.startsWith('/settings')) return 'settings';
     if (location.pathname.startsWith('/documents')) return 'projects';
     return 'dashboard';
@@ -66,12 +87,12 @@ export function AppLayout() {
 
   const menuItems = useMemo(
     () =>
-      NAV_ITEMS.map((item) => ({
+      NAV_ITEMS.filter((item) => !item.adminOnly || user?.role === 'system_admin').map((item) => ({
         key: item.key,
         icon: item.icon,
         label: <Link to={item.path}>{item.label}</Link>,
       })),
-    [],
+    [user?.role],
   );
 
   const doLogout = async () => {
@@ -135,7 +156,7 @@ export function AppLayout() {
         />
         {!collapsed && (
           <div className="sider-footer">
-            <Text type="secondary">v1.0 · 资料全过程管理</Text>
+            <Text type="secondary">v1.4 · 资料全过程管理</Text>
           </div>
         )}
       </Sider>

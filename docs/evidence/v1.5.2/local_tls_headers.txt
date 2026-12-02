@@ -1,0 +1,43 @@
+== date ==
+2026-12-02T05:44:10Z
+== TLS ==
+subject=CN=localhost
+issuer=CN=BuildOrder Test CA
+New, TLSv1.3, Cipher is TLS_AES_256_GCM_SHA384
+Protocol: TLSv1.3
+Verify return code: 0 (ok)
+== TLS1.2 ==
+New, TLSv1.2, Cipher is ECDHE-RSA-AES256-GCM-SHA384
+Protocol: TLSv1.2
+    Protocol  : TLSv1.2
+    Cipher    : ECDHE-RSA-AES256-GCM-SHA384
+    Verify return code: 0 (ok)
+== HTTPS HEAD ==
+HTTP/1.1 200 OK
+Server: nginx
+Date: Wed, 02 Dec 2026 05:44:10 GMT
+Content-Type: text/html
+Content-Length: 528
+Last-Modified: Wed, 02 Dec 2026 05:42:36 GMT
+Connection: keep-alive
+ETag: "6b0fafcc-210"
+Cache-Control: no-cache
+Strict-Transport-Security: max-age=31536000
+Permissions-Policy: camera=(), microphone=(), geolocation=()
+X-Content-Type-Options: nosniff
+X-Frame-Options: SAMEORIGIN
+Referrer-Policy: strict-origin-when-cross-origin
+Content-Security-Policy: default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; object-src 'none'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'; worker-src 'self' blob:
+Accept-Ranges: bytes
+
+== HTTP redirect ==
+HTTP/1.1 308 Permanent Redirect
+Server: nginx/1.26.3
+Date: Wed, 02 Dec 2026 05:44:10 GMT
+Content-Type: text/html
+Content-Length: 171
+Connection: keep-alive
+Location: https://127.0.0.1:8443/
+
+== CORS evil ==
+400

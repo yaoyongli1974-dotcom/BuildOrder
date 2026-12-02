@@ -152,12 +152,19 @@ a { color: var(--brand); }
 .editor-sheet td.active { box-shadow: inset 0 0 0 1px var(--brand-accent); }
 .editor-sheet td input:focus { background: #fffdf2; }
 .editor-sheet td.invalid { box-shadow: inset 0 0 0 2px #ff7875; }
+.editor-sheet td.formula-cell { background: #f0f7ff; }
+.editor-sheet td.formula-error { background: #fff1f0; }
+.sheet-virtual-scroll { border: 1px solid var(--border); border-radius: 8px; background: #fff; }
+.sheet-virtual-scroll .editor-sheet { box-shadow: none; }
+.sheet-virtual-scroll thead th { background: #f7f9fb; }
 .editor-toolbar-row { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; background: #fff; border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; }
 .field-form { display: flex; flex-direction: column; gap: 12px; }
 .field-form-item label { display: block; font-size: 12px; color: var(--text-secondary); margin-bottom: 4px; }
 .field-form-item .ant-input, .field-form-item .ant-select, .field-form-item .ant-picker, .field-form-item .ant-input-number { width: 100%; }
 .issue-list { display: flex; flex-direction: column; gap: 6px; }
-.issue-item { font-size: 12px; padding: 6px 8px; border-radius: 5px; background: #fff1f0; color: #a8071a; }
+.issue-item { display: block; width: 100%; border: 0; text-align: left; font-size: 12px; padding: 6px 8px; border-radius: 5px; background: #fff1f0; color: #a8071a; cursor: pointer; }
+.issue-item:hover { filter: brightness(0.97); text-decoration: underline; }
+.issue-actual { color: #8c4a00; }
 .issue-item.warning { background: #fffbe6; color: #ad6800; }
 .save-status { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
 .save-status.saved { color: #389e0d; }
@@ -200,3 +207,21 @@ body.theme-dark .ant-card-head, body.theme-dark .editor-panel-head { background:
 body.theme-dark .ant-table-thead > tr > th { background: #223343 !important; color: #e6edf3 !important; }
 body.theme-dark .editor-sheet, body.theme-dark .preview-sheet { background: #fff; color: #1c2b3a; }
 body.theme-dark .ant-input, body.theme-dark .ant-select-selector { background: #223343 !important; color: #e6edf3 !important; }
+
+/* v1.4 产品化页面 */
+.workbench-status { background: #f7f9fb; border: 1px solid #edf1f5; border-radius: 8px; padding: 10px 12px; }
+.workbench-status-value { font-size: 26px; font-weight: 600; color: #1f2d3d; margin-top: 4px; }
+.plan-card { height: 100%; }
+.plan-card-active { border-color: #145a8a; box-shadow: 0 0 0 1px rgba(20, 90, 138, 0.2); }
+.plan-features { list-style: none; padding: 0; margin: 12px 0 16px; min-height: 132px; }
+.plan-features li { display: flex; align-items: center; gap: 8px; padding: 4px 0; color: #1f2d3d; }
+.plan-features li .anticon { color: #389e0d; }
+.plan-features li.muted { color: #9aa7b4; }
+.plan-features li.muted .anticon { color: #c5ced8; }
+.analytics-bars { display: flex; align-items: flex-end; gap: 4px; height: 140px; }
+.analytics-bar { flex: 1; display: flex; align-items: flex-end; height: 100%; background: #f2f5f8; border-radius: 3px; }
+.analytics-bar > div { width: 100%; background: linear-gradient(180deg, #3b86b8, #145a8a); border-radius: 3px; min-height: 2px; }
+.onboarding-card .ant-steps { margin-top: 4px; }
+@media (max-width: 640px) {
+  .plan-features { min-height: 0; }
+}

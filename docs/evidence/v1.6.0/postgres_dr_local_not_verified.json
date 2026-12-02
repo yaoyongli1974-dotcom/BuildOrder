@@ -1,0 +1,27 @@
+{
+  "version": "1.6.0",
+  "check": "disaster_recovery",
+  "git_sha": "0a89acb2996eed67b544c9b1cfe1225e6ef34d3f",
+  "status": "NOT_VERIFIED",
+  "reason": "本地环境未安装 PostgreSQL 16 客户端、pg_dump、pg_restore、initdb 或 Docker，无法执行真实 PostgreSQL 独立库恢复演练。",
+  "available_commands": {
+    "psql": false,
+    "pg_dump": false,
+    "pg_restore": false,
+    "initdb": false,
+    "docker": false
+  },
+  "not_accepted_as_evidence": [
+    "SQLite 恢复结果不得替代 PostgreSQL 生产灾备证据",
+    "仅备份命令成功不得作为恢复通过证据"
+  ],
+  "executable_in_ci": "bash scripts/drill_pg_restore.sh",
+  "ci_job": "backup-restore-postgres",
+  "required_for_production": [
+    "PostgreSQL 16 独立库恢复",
+    "订单/支付/退款/流水/AI 费用/订阅权益一致性校验",
+    "损坏备份拒绝",
+    "RPO/RTO 实测",
+    "GPG 加密备份校验（生产）"
+  ]
+}

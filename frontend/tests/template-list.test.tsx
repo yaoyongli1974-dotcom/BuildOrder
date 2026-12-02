@@ -15,6 +15,8 @@ vi.mock('../src/api/templates', () => ({
     create: vi.fn(),
     publish: vi.fn(),
     createVersion: vi.fn(),
+    meta: vi.fn(),
+    changeStatus: vi.fn(),
   },
 }));
 
@@ -25,7 +27,7 @@ const template = {
   category: '质量控制',
   professional_type: '建筑工程',
   current_version: 1,
-  status: 'active',
+  status: 'published',
   applicable_region: '示例',
   standard_reference: '示例',
   source_note: '原创示例',
@@ -72,6 +74,12 @@ describe('模板列表页', () => {
       pages: 1,
     };
     vi.mocked(templatesApi.list).mockResolvedValue(page);
+    vi.mocked(templatesApi.meta).mockResolvedValue({
+      categories: ['质量控制'], professional_types: ['建筑工程'], regions: ['示例'],
+      standard_versions: ['模板 v1.0'], document_types: ['质量记录'],
+      project_types: ['房屋建筑工程'], tags: [], stages: [], document_categories: [],
+      statuses: ['published'],
+    });
 
     renderPage();
 
@@ -82,6 +90,11 @@ describe('模板列表页', () => {
   });
 
   it('系统管理员可见新建入口', async () => {
+    vi.mocked(templatesApi.meta).mockResolvedValue({
+      categories: [], professional_types: [], regions: [], standard_versions: [],
+      document_types: [], project_types: [], tags: [], stages: [],
+      document_categories: [], statuses: [],
+    });
     vi.mocked(templatesApi.list).mockResolvedValue({
       items: [],
       total: 0,

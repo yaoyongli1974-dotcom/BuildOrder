@@ -1,6 +1,8 @@
 import os
 
 os.environ.setdefault("DATABASE_URL", "sqlite:///./test_zhuxu.db")
+# 测试套件请求量远高于单 IP 生产限流；避免用例间共享内存限流导致误报。
+os.environ.setdefault("RATE_LIMIT_PER_MINUTE", "100000")
 
 import pytest
 from fastapi.testclient import TestClient

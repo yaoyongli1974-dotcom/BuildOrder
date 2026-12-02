@@ -13,4 +13,8 @@ class AttachmentOut(ORMModel):
     size: int
     checksum: str
     uploaded_by: str
+    storage_backend: str = "local"
+    storage_status: str = "active"
+    verified_at: datetime | None = None
+    verified_size: int | None = None
     created_at: datetime

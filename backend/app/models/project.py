@@ -32,6 +32,8 @@ class Project(UUIDPkMixin, TimestampMixin, Base):
     remarks: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active", index=True)  # active | archived
     owner_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
+    organization_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("organizations.id", ondelete="SET NULL"), nullable=True, index=True)
     archived_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)
     archived_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
 
@@ -42,7 +44,8 @@ class ProjectMember(UUIDPkMixin, TimestampMixin, Base):
 
     project_id: Mapped[str] = mapped_column(String(36), ForeignKey("projects.id", ondelete="CASCADE"), nullable=False, index=True)
     user_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="CASCADE"), nullable=False, index=True)
-    role: Mapped[str] = mapped_column(String(30), nullable=False, default="viewer", index=True)  # owner | editor | viewer
+    role: Mapped[str] = mapped_column(String(30), nullable=False, default="viewer", index=True)  # owner | reviewer | editor | viewer
+    permissions: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)
     added_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
 
 

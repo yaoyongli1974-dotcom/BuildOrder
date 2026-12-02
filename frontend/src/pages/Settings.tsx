@@ -3,7 +3,6 @@ import { Alert, Button, Card, Descriptions, Form, InputNumber, Select, Space, Sw
 import { LogoutOutlined } from '@ant-design/icons';
 import { useNavigate } from 'react-router-dom';
 import { authApi } from '../api/auth';
-import { getErrorMessage } from '../api/client';
 import { DEFAULT_PREFERENCES, preferences, type Preferences } from '../api/misc';
 import { useAuthStore } from '../store/auth';
 import { confirmAction, PageHeader } from '../components';

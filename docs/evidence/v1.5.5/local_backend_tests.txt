@@ -1,0 +1,32 @@
+environment: local-sqlite
+commit: e829a3d05078dc9ff704ad133bd35eac12d036db
+note: 本地执行时该 commit 尚未创建，但测试文件树与 e829a3d 完全一致（仅随后提交，无代码差异）；权威结果以同 SHA 的 CI Run 46854480490 为准。
+recorded_at: 2026-12-02T09:40:00Z
+
+[1] 全量后端测试（SQLite）
+command: cd backend && .venv/bin/python -m pytest -q
+result: 150 passed, 11 skipped, 1 warning in 279.22s
+skips:
+  - PostgreSQL 行锁并发用例（本地无 PG，CI backend-postgres 强制执行且禁止 skip）
+  - Docker/真实存储/外部依赖相关用例（CI 对应 Job 执行）
+
+[2] 商业交易定向测试（修复前首轮）
+command: cd backend && .venv/bin/python -m pytest tests/test_v15_commerce.py -q -k "not postgres"
+result: 16 passed, 1 failed, 3 deselected
+failure: test_paid_direct_subscribe_blocked_in_production 因测试未先播种默认套餐导致 PLAN_NOT_FOUND；修正测试前置后通过，未放宽生产校验。
+
+[3] 商业交易 + 产品 + AI 回归
+command: cd backend && .venv/bin/python -m pytest tests/test_v14_product.py tests/test_v15_ai.py tests/test_v15_commerce.py -q -k "not postgres"
+result: 35 passed, 3 deselected, 1 warning in 73.45s
+
+[4] 新增用例单独验证
+command: cd backend && .venv/bin/python -m pytest tests/test_v15_commerce.py -q -k "production or pending_refund or provider_exception or ledger_amount"
+result: 5 passed, 15 deselected, 1 warning in 11.14s
+
+新增用例：
+- test_concurrent_partial_refunds_never_exceed_payment_postgres（Postgres-only，本地 skip）
+- test_pending_refund_reserves_remaining_balance
+- test_refund_provider_exception_marks_failed_and_releases_balance
+- test_reconciliation_detects_ledger_amount_tampering
+- test_paid_direct_subscribe_blocked_in_production
+- test_sandbox_payment_disabled_in_production
