@@ -11,6 +11,11 @@ class CategoryIn(BaseModel):
     parent_id: Optional[str] = None
     code: str = Field(default="", max_length=100)
     sort_order: int = Field(default=0, ge=0, le=100000)
+    # v2.0 P1 目录语义（可选，旧调用方不传时保持默认）
+    catalog_node_code: str = Field(default="", max_length=100)
+    required_qty: Optional[int] = Field(default=None, ge=0)
+    default_template_code: str = Field(default="", max_length=120)
+    standard_clause_refs: list[str] = Field(default_factory=list)
 
 
 class CategoryOut(ORMModel):
@@ -20,6 +25,10 @@ class CategoryOut(ORMModel):
     name: str
     code: str
     sort_order: int
+    catalog_node_code: str = ""
+    required_qty: Optional[int] = None
+    default_template_code: str = ""
+    standard_clause_refs: list[str] = Field(default_factory=list)
     document_count: int = 0
     children: list["CategoryOut"] = Field(default_factory=list)
 

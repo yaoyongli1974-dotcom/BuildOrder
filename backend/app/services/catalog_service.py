@@ -21,8 +21,20 @@ def _flatten(items: list[dict], parent_code: str = "") -> list[dict]:
         name = str(item.get("name") or "").strip()
         if not code or not name:
             continue
-        result.append({"code": code, "name": name, "parent_code": parent_code,
-                       "sort_order": int(item.get("sort_order", len(result)))})
+        node = {"code": code, "name": name, "parent_code": parent_code,
+                "sort_order": int(item.get("sort_order", len(result)))}
+        # 目录语义（v2.0 P1）：旧目录模板缺这些键时保持为 None/空，行为与 v1.6.0 一致。
+        if item.get("required_qty") is not None:
+            try:
+                node["required_qty"] = max(0, int(item["required_qty"]))
+            except (TypeError, ValueError):
+                node["required_qty"] = None
+        else:
+            node["required_qty"] = None
+        node["default_template_code"] = str(item.get("default_template_code") or "")
+        refs = item.get("standard_clause_refs") or []
+        node["standard_clause_refs"] = [str(r) for r in refs if str(r).strip()]
+        result.append(node)
         result.extend(_flatten(item.get("children") or [], code))
     return result
 
@@ -168,7 +180,11 @@ def apply_catalog(db: Session, user, project_id: str, catalog_id: str,
         else:
             current = DocumentCategory(
                 project_id=project_id, parent_id=parent.id if parent else None,
-                name=node["name"], code=node["code"], sort_order=node["sort_order"])
+                name=node["name"], code=node["code"], sort_order=node["sort_order"],
+                catalog_node_code=node["code"],
+                required_qty=node["required_qty"],
+                default_template_code=node["default_template_code"],
+                standard_clause_refs=node["standard_clause_refs"])
             db.add(current)
             db.flush()
             by_code[node["code"]] = current

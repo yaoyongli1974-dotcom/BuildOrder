@@ -19,19 +19,35 @@ import type { StructureNode, StructureNodeInput } from '../types/api';
 
 const { Text } = Typography;
 
+// 与后端 STRUCTURE_NODE_TYPES 对齐；保留 legacy 值（subpart/batch/other）仅用于渲染历史节点。
 const NODE_TYPES = [
   { value: 'unit', label: '单位工程' },
-  { value: 'part', label: '分部工程' },
-  { value: 'subpart', label: '分项工程' },
-  { value: 'batch', label: '检验批' },
+  { value: 'branch', label: '分部工程' },
+  { value: 'subbranch', label: '子分部工程' },
+  { value: 'subitem', label: '分项工程' },
+  { value: 'inspection', label: '检验批' },
+  { value: 'building', label: '楼栋' },
+  { value: 'floor', label: '楼层' },
+  { value: 'zone', label: '施工区域' },
+  { value: 'part', label: '施工部位' },
   { value: 'other', label: '其他' },
 ];
+
+const LEGACY_NODE_TYPES: Record<string, string> = {
+  subpart: '分项工程（旧）',
+  batch: '检验批（旧）',
+};
+
+const nodeTypeLabel = (value: string) =>
+  NODE_TYPES.find((t) => t.value === value)?.label || LEGACY_NODE_TYPES[value] || value;
+
+type StructureFormValues = Omit<StructureNodeInput, 'attributes'> & { attributes_text?: string };
 
 export function StructurePage() {
   const { id = '' } = useParams();
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState<StructureNode | 'new' | null>(null);
-  const [form] = Form.useForm<StructureNodeInput>();
+  const [form] = Form.useForm<StructureFormValues>();
 
   const { data, isLoading, isError, refetch } = useQuery({
     queryKey: ['structure', id],
@@ -67,17 +83,32 @@ export function StructurePage() {
     form.resetFields();
     form.setFieldsValue(
       node
-        ? { name: node.name, code: node.code, node_type: node.node_type, parent_id: node.parent_id, sort_order: node.sort_order, remark: node.remark }
-        : { parent_id: parentId || null, node_type: 'unit', sort_order: 0 },
+        ? { name: node.name, code: node.code, node_type: node.node_type, parent_id: node.parent_id, sort_order: node.sort_order, remark: node.remark, attributes_text: JSON.stringify(node.attributes || {}, null, 2) }
+        : { parent_id: parentId || null, node_type: 'unit', sort_order: 0, attributes_text: '{}' },
     );
     setEditing(node || 'new');
   };
 
   const submit = async () => {
-    const values = await form.validateFields();
+    const { attributes_text, ...values } = await form.validateFields();
+    let attributes: Record<string, unknown> = {};
+    if (attributes_text && attributes_text.trim()) {
+      try {
+        const parsed = JSON.parse(attributes_text);
+        if (!parsed || typeof parsed !== 'object' || Array.isArray(parsed)) {
+          message.error('扩展属性必须是 JSON 对象');
+          return;
+        }
+        attributes = parsed as Record<string, unknown>;
+      } catch {
+        message.error('扩展属性不是合法 JSON');
+        return;
+      }
+    }
     const payload: StructureNodeInput = {
       ...values,
       parent_id: values.parent_id || null,
+      attributes,
     };
     if (editing && editing !== 'new') update.mutate({ nodeId: editing.id, payload });
     else create.mutate(payload);
@@ -101,7 +132,7 @@ export function StructurePage() {
       <span className="tree-node-row tree-node-title">
         <span>{node.name}</span>
         <Text type="secondary" style={{ fontSize: 12 }}>
-          {NODE_TYPES.find((t) => t.value === node.node_type)?.label || node.node_type} · {node.document_count} 份资料
+          {nodeTypeLabel(node.node_type)} · {node.document_count} 份资料
         </Text>
         <span className="tree-node-actions">
           <Button type="link" size="small" icon={<PlusOutlined />} onClick={(e) => { e.stopPropagation(); openForm(undefined, node.id); }} title="新增子节点" />
@@ -176,6 +207,13 @@ export function StructurePage() {
           </Form.Item>
           <Form.Item label="备注" name="remark">
             <Input.TextArea rows={2} />
+          </Form.Item>
+          <Form.Item
+            label="扩展属性（JSON）"
+            name="attributes_text"
+            extra="用于记录楼层、面积、标高、部位编码等工程属性；仅存事实数据，不参与自动填充结论。"
+          >
+            <Input.TextArea rows={4} style={{ fontFamily: 'monospace' }} />
           </Form.Item>
         </Form>
       </Modal>

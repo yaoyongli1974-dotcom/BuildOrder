@@ -5,6 +5,20 @@ from sqlalchemy.orm import Mapped, mapped_column
 
 from app.core.base import TimestampMixin, UUIDPkMixin
 from app.core.database import Base
+from app.models._types import jsonb
+
+# v2.0 受控节点类型（兼容期内允许 legacy 自由值）
+STRUCTURE_NODE_TYPES = (
+    "unit",        # 单位工程
+    "branch",      # 分部工程
+    "subbranch",   # 子分部工程
+    "subitem",     # 分项工程
+    "inspection",  # 检验批
+    "building",    # 楼栋
+    "floor",       # 楼层
+    "zone",        # 施工区域/区段
+    "part",        # 施工部位
+)
 
 
 class StructureNode(UUIDPkMixin, TimestampMixin, Base):
@@ -23,3 +37,5 @@ class StructureNode(UUIDPkMixin, TimestampMixin, Base):
     node_type: Mapped[str] = mapped_column(String(50), nullable=False, default="unit")  # unit/branch/subitem/inspection/...
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     remark: Mapped[str] = mapped_column(String(500), nullable=False, default="")
+    # v2.0：类型专属属性（如楼层标高、检验批容量、部位轴线），避免为每种类型加列
+    attributes: Mapped[dict] = mapped_column(jsonb(), nullable=False, default=dict)

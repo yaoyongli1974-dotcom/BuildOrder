@@ -29,6 +29,9 @@ class Template(UUIDPkMixin, TimestampMixin, Base):
     standard_code: Mapped[str] = mapped_column(String(100), nullable=False, default="")
     standard_name: Mapped[str] = mapped_column(String(255), nullable=False, default="")
     standard_version: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    # v2.0：引用标准主数据（可空，保留上方自由文本字段兼容历史数据）
+    standard_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("standards.id", ondelete="SET NULL"), nullable=True, index=True)
     standard_effective_date: Mapped[Optional[datetime]] = mapped_column(Date, nullable=True)
     standard_expiry_date: Mapped[Optional[datetime]] = mapped_column(Date, nullable=True)
     keywords: Mapped[str] = mapped_column(Text, nullable=False, default="")

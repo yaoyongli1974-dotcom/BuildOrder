@@ -9,6 +9,7 @@ import { useAuthStore } from './store/auth';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { AppLayout } from './components/AppLayout';
 import { DEFAULT_PREFERENCES, preferences } from './api/misc';
+import StandardsPage from './pages/Standards';
 const LoginPage = lazy(() => import('./pages/Login').then((m) => ({ default: m.LoginPage })));
 const RegisterPage = lazy(() => import('./pages/Register').then((m) => ({ default: m.RegisterPage })));
 const DashboardPage = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.DashboardPage })));
@@ -114,6 +115,7 @@ export function AppRoutes() {
           <Route path="projects/:id/categories" element={<CategoryPage />} />
           <Route path="projects/:id/members" element={<MembersPage />} />
           <Route path="projects/:id/audit" element={<AuditPage />} />
+          <Route path="standards" element={<StandardsPage />} />
           <Route path="templates" element={<TemplateListPage />} />
           <Route path="templates/:id" element={<TemplateDetailPage />} />
           <Route path="documents/:id/edit" element={<DocumentEditorPage />} />

@@ -85,6 +85,11 @@ class CatalogTemplate(UUIDPkMixin, TimestampMixin, Base):
     engineering_type: Mapped[str] = mapped_column(String(100), nullable=False, default="", index=True)
     description: Mapped[str] = mapped_column(Text, nullable=False, default="")
     items: Mapped[list] = mapped_column(jsonb(), nullable=False, default=list)
+    # v2.0：目录模板绑定标准与地区/专业，用于按工程自动匹配
+    standard_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("standards.id", ondelete="SET NULL"), nullable=True, index=True)
+    region_code: Mapped[str] = mapped_column(String(12), nullable=False, default="", index=True)
+    professional_category: Mapped[str] = mapped_column(String(50), nullable=False, default="", index=True)
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="draft", index=True)
     created_by: Mapped[str] = mapped_column(String(36), nullable=False, default="")
     published_at: Mapped[Optional[datetime]] = mapped_column(DateTime, nullable=True)

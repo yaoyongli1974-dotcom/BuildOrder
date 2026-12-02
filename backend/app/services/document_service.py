@@ -519,6 +519,10 @@ def build_category_tree(db: Session, project_id: str) -> list[dict]:
     nodes = {c.id: {
         "id": c.id, "project_id": c.project_id, "parent_id": c.parent_id,
         "name": c.name, "code": c.code, "sort_order": c.sort_order,
+        "catalog_node_code": c.catalog_node_code or "",
+        "required_qty": c.required_qty,
+        "default_template_code": c.default_template_code or "",
+        "standard_clause_refs": c.standard_clause_refs or [],
         "document_count": counts.get(c.id, 0), "children": [],
     } for c in cats}
     roots = []
@@ -540,6 +544,7 @@ def build_structure_tree(db: Session, project_id: str, doc_counts: dict | None =
         "id": n.id, "project_id": n.project_id, "parent_id": n.parent_id,
         "name": n.name, "code": n.code, "node_type": n.node_type,
         "sort_order": n.sort_order, "remark": n.remark,
+        "attributes": n.attributes or {},
         "document_count": (doc_counts or {}).get(n.id, 0), "children": [],
     } for n in nodes}
     roots = []

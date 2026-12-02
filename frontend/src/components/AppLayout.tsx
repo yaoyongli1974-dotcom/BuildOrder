@@ -5,6 +5,7 @@ import {
   AuditOutlined,
   BarChartOutlined,
   BookOutlined,
+  SafetyCertificateOutlined,
   CreditCardOutlined,
   DatabaseOutlined,
   FileTextOutlined,
@@ -37,6 +38,7 @@ interface NavItem {
 const NAV_ITEMS: NavItem[] = [
   { key: 'dashboard', icon: <AppstoreOutlined />, label: '工作台', path: '/' },
   { key: 'projects', icon: <DatabaseOutlined />, label: '工程项目', path: '/projects' },
+  { key: 'standards', icon: <SafetyCertificateOutlined />, label: '标准规范', path: '/standards' },
   { key: 'templates', icon: <BookOutlined />, label: '资料模板', path: '/templates' },
   { key: 'catalogs', icon: <TagsOutlined />, label: '资料目录', path: '/catalogs' },
   { key: 'reviews', icon: <AuditOutlined />, label: '审核待办', path: '/reviews' },
@@ -73,6 +75,7 @@ export function AppLayout() {
       return `project:${sub}`;
     }
     if (location.pathname.startsWith('/projects')) return 'projects';
+    if (location.pathname.startsWith('/standards')) return 'standards';
     if (location.pathname.startsWith('/templates')) return 'templates';
     if (location.pathname.startsWith('/reviews')) return 'reviews';
     if (location.pathname.startsWith('/organizations')) return 'organizations';

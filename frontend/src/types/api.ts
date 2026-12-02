@@ -92,6 +92,7 @@ export interface StructureNode {
   node_type: string;
   sort_order: number;
   remark: string;
+  attributes: Record<string, unknown>;
   children: StructureNode[];
   document_count: number;
 }
@@ -103,6 +104,7 @@ export interface StructureNodeInput {
   node_type?: string;
   sort_order?: number;
   remark?: string;
+  attributes?: Record<string, unknown>;
 }
 
 export interface Category {
@@ -112,6 +114,10 @@ export interface Category {
   name: string;
   code: string;
   sort_order: number;
+  catalog_node_code: string;
+  required_qty: number | null;
+  default_template_code: string;
+  standard_clause_refs: string[];
   document_count: number;
   children: Category[];
 }
@@ -121,6 +127,10 @@ export interface CategoryInput {
   parent_id?: string | null;
   code?: string;
   sort_order?: number;
+  catalog_node_code?: string;
+  required_qty?: number | null;
+  default_template_code?: string;
+  standard_clause_refs?: string[];
 }
 
 export interface TemplateMeta {
@@ -556,4 +566,91 @@ export interface OrganizationMember {
   role: string;
   status: string;
   joined_at?: string | null;
+}
+
+// ---------------------------------------------------------------- v2.0 P1 标准
+export type VerificationState = 'unverified' | 'verified' | 'disputed';
+export type StandardCategory = 'national' | 'industry' | 'local' | 'group' | 'enterprise';
+export type StandardStatus = 'draft' | 'active' | 'superseded' | 'withdrawn';
+
+export interface StandardMeta {
+  id: string;
+  code: string;
+  name: string;
+  category: StandardCategory;
+  issuer: string;
+  region_code: string;
+  professional: string;
+  engineering_type: string;
+  publication_date: string | null;
+  effective_date: string | null;
+  expiry_date: string | null;
+  status: StandardStatus;
+  verification_state: VerificationState;
+  verification_note: string;
+  source_url: string;
+  scope_note: string;
+  created_at: string;
+  updated_at: string;
+}
+
+export interface StandardVersion {
+  id: string;
+  standard_id: string;
+  version_label: string;
+  effective_date: string | null;
+  expiry_date: string | null;
+  status: string;
+  content_hash: string;
+  notes: string;
+  published_at: string | null;
+  published_by: string | null;
+  created_at: string;
+}
+
+export interface StandardApplicability {
+  id: string;
+  standard_id: string;
+  engineering_type: string;
+  professional: string;
+  mandatory: boolean;
+  note: string;
+}
+
+export interface StandardSetMember {
+  id?: string;
+  set_id?: string;
+  standard_id: string | null;
+  standard_code: string;
+  standard_name: string;
+  mandatory: boolean;
+  sort_order: number;
+  note: string;
+}
+
+export interface StandardSet {
+  id: string;
+  code: string;
+  name: string;
+  version: number;
+  region_code: string;
+  professional: string;
+  engineering_type: string;
+  description: string;
+  status: string;
+  published_at: string | null;
+  created_at: string;
+  updated_at: string;
+  members: StandardSetMember[];
+}
+
+export interface StandardSetSummary extends Omit<StandardSet, 'members' | 'description' | 'published_at' | 'created_at' | 'updated_at'> {
+  member_count: number;
+}
+
+export interface ProjectStandardBinding {
+  id: string;
+  region_code: string;
+  professional_category: string;
+  standard_set_id: string | null;
 }

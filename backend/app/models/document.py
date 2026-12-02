@@ -18,6 +18,11 @@ class DocumentCategory(UUIDPkMixin, TimestampMixin, Base):
     name: Mapped[str] = mapped_column(String(255), nullable=False)
     code: Mapped[str] = mapped_column(String(100), nullable=False, default="")
     sort_order: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    # v2.0：目录语义化（全部可空/默认，历史目录不产生计划）
+    catalog_node_code: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    required_qty: Mapped[Optional[int]] = mapped_column(Integer, nullable=True)
+    default_template_code: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    standard_clause_refs: Mapped[list] = mapped_column(jsonb(), nullable=False, default=list)
 
 
 class Document(UUIDPkMixin, TimestampMixin, Base):

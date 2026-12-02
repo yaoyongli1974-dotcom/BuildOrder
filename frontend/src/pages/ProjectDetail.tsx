@@ -18,6 +18,7 @@ import { projectsApi } from '../api/projects';
 import { categoriesApi, documentsApi, type DocumentQuery } from '../api/documents';
 import { getErrorMessage } from '../api/client';
 import { PageHeader, ProjectTabs } from '../components';
+import ProjectStandardCard from '../components/ProjectStandardCard';
 import { ErrorState, LoadingState, StatusTag } from '../components/ui';
 import {
   CopyDocumentModal,
@@ -107,6 +108,8 @@ export function ProjectDetailPage() {
         }
       />
       <ProjectTabs active="detail" />
+
+      <ProjectStandardCard projectId={project.id} readOnly={project.status === 'archived'} />
 
       <Card title={<Title level={5} style={{ margin: 0 }}>项目概况</Title>} style={{ marginBottom: 16 }}>
         <div className="project-brief">

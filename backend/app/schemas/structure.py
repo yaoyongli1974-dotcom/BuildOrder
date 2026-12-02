@@ -13,6 +13,7 @@ class StructureNodeIn(BaseModel):
     node_type: str = Field(default="unit", max_length=50)
     sort_order: int = Field(default=0, ge=0, le=100000)
     remark: str = Field(default="", max_length=500)
+    attributes: dict = Field(default_factory=dict)
 
 
 class StructureNodeOut(ORMModel):
@@ -24,6 +25,7 @@ class StructureNodeOut(ORMModel):
     node_type: str
     sort_order: int
     remark: str
+    attributes: dict = Field(default_factory=dict)
     children: list["StructureNodeOut"] = Field(default_factory=list)
     document_count: int = 0
 

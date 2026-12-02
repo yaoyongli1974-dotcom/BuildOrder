@@ -5,6 +5,9 @@ from app.models.organization import (  # noqa: F401
 )
 from app.models.project import Project, ProjectMember, ProjectUnit  # noqa: F401
 from app.models.structure import StructureNode  # noqa: F401
+from app.models.standard import (  # noqa: F401
+    Standard, StandardApplicability, StandardSet, StandardSetMember, StandardVersion,
+)
 from app.models.template import Template, TemplateVersion  # noqa: F401
 from app.models.review import TemplateReview, ReviewStep, ReviewComment  # noqa: F401
 from app.models.document import (  # noqa: F401

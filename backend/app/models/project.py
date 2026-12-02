@@ -29,6 +29,11 @@ class Project(UUIDPkMixin, TimestampMixin, Base):
     start_date: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     planned_end_date: Mapped[Optional[str]] = mapped_column(String(20), nullable=True)
     project_manager: Mapped[str] = mapped_column(String(100), nullable=False, default="")
+    # v2.0：地区/专业/标准包绑定（可空，兼容历史工程）
+    region_code: Mapped[str] = mapped_column(String(12), nullable=False, default="", index=True)
+    professional_category: Mapped[str] = mapped_column(String(50), nullable=False, default="", index=True)
+    standard_set_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("standard_sets.id", ondelete="SET NULL"), nullable=True, index=True)
     remarks: Mapped[str] = mapped_column(Text, nullable=False, default="")
     status: Mapped[str] = mapped_column(String(20), nullable=False, default="active", index=True)  # active | archived
     owner_id: Mapped[str] = mapped_column(String(36), ForeignKey("users.id", ondelete="RESTRICT"), nullable=False, index=True)
