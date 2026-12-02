@@ -1,0 +1,45 @@
+{
+  "name": "master-production-governance",
+  "target": "branch",
+  "enforcement": "active",
+  "conditions": {
+    "ref_name": {
+      "include": ["refs/heads/master"],
+      "exclude": []
+    }
+  },
+  "rules": [
+    {"type": "deletion"},
+    {"type": "non_fast_forward"},
+    {"type": "pull_request", "parameters": {
+      "required_approving_review_count": 1,
+      "dismiss_stale_reviews_on_push": true,
+      "require_code_owner_review": false,
+      "require_last_push_approval": true,
+      "required_review_thread_resolution": true,
+      "allowed_merge_methods": ["squash", "merge", "rebase"]
+    }},
+    {"type": "required_status_checks", "parameters": {
+      "strict_required_status_checks_policy": true,
+      "required_status_checks": [
+        {"context": "后端 pytest（SQLite 开发兼容）"},
+        {"context": "后端 pytest + Alembic（真实 PostgreSQL 16）"},
+        {"context": "Alembic 迁移往返（SQLite）"},
+        {"context": "S3 兼容存储集成与故障注入（moto）"},
+        {"context": "商业交易状态机与幂等（SQLite）"},
+        {"context": "多租户对抗与 AI 安全（SQLite）"},
+        {"context": "灾备脚本与告警（SQLite 真实恢复）"},
+        {"context": "模板 JSON Schema 与合规校验"},
+        {"context": "前端 lint / typecheck / test / build"},
+        {"context": "浏览器兼容性 E2E（Chromium/Firefox/WebKit）"},
+        {"context": "依赖与静态安全检查"},
+        {"context": "备份恢复演练（真实 SQLite 恢复）"},
+        {"context": "备份恢复演练（真实 PostgreSQL 16）"},
+        {"context": "Docker Compose 生产部署冒烟"}
+      ]
+    }}
+  ],
+  "bypass_actors": [
+    {"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}
+  ]
+}

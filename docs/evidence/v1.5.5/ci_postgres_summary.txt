@@ -1,0 +1,10 @@
+source: GitHub Actions Run 46854480490, job 143367357612
+job_name: 后端 pytest + Alembic（真实 PostgreSQL 16）
+head_sha: e829a3d05078dc9ff704ad133bd35eac12d036db
+command_in_ci: pytest（真实 PG16，禁止跳过关键用例）
+result: 161 passed, 1 warning in 171.69s
+skip_guard: CI 脚本检测到 "skipped" 即失败；本次未出现 skipped
+note: 该 Job 包含 Postgres-only 并发用例：
+  - test_concurrent_order_idempotency_postgres
+  - test_concurrent_webhook_idempotency_postgres
+  - test_concurrent_partial_refunds_never_exceed_payment_postgres

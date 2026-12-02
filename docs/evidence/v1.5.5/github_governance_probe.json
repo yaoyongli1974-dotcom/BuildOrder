@@ -1,0 +1,50 @@
+{
+  "checked_at": "2026-12-02T09:48:07Z",
+  "repo": "yaoyongli1974-dotcom/BuildOrder",
+  "default_branch": "master",
+  "private": false,
+  "token_permissions": {"admin": true, "maintain": true, "pull": true, "push": true, "triage": true},
+  "branch_protection_api": {
+    "command": "gh api repos/yaoyongli1974-dotcom/BuildOrder/branches/master/protection",
+    "exit_code": 1,
+    "http_status": 403,
+    "response": "{\"message\":\"Resource not accessible by personal access token\",\"documentation_url\":\"https://docs.github.com/rest/branches/branch-protection#get-branch-protection\",\"status\":\"403\"}"
+  },
+  "rulesets_list_api": {
+    "command": "gh api repos/yaoyongli1974-dotcom/BuildOrder/rulesets",
+    "exit_code": 0,
+    "response": []
+  },
+  "ruleset_create_api": {
+    "command": "gh api --method POST repos/yaoyongli1974-dotcom/BuildOrder/rulesets --input /tmp/opencode/ruleset.json",
+    "exit_code": 1,
+    "http_status": 403,
+    "requested_ruleset": {
+      "name": "master-production-governance",
+      "target": "branch",
+      "enforcement": "active",
+      "conditions": {"ref_name": {"include": ["refs/heads/master"], "exclude": []}},
+      "rules": ["deletion", "non_fast_forward", "pull_request(1 approval, stale dismissal, last-push approval, thread resolution)", "required_status_checks(14 contexts, strict)"],
+      "bypass_actors": [{"actor_id": 5, "actor_type": "RepositoryRole", "bypass_mode": "always"}]
+    },
+    "response": "{\"message\":\"Resource not accessible by personal access token\",\"documentation_url\":\"https://docs.github.com/rest/repos/rules#create-a-repository-ruleset\",\"status\":\"403\"}"
+  },
+  "required_check_names_observed": [
+    "后端 pytest（SQLite 开发兼容）",
+    "后端 pytest + Alembic（真实 PostgreSQL 16）",
+    "Alembic 迁移往返（SQLite）",
+    "S3 兼容存储集成与故障注入（moto）",
+    "商业交易状态机与幂等（SQLite）",
+    "多租户对抗与 AI 安全（SQLite）",
+    "灾备脚本与告警（SQLite 真实恢复）",
+    "模板 JSON Schema 与合规校验",
+    "前端 lint / typecheck / test / build",
+    "浏览器兼容性 E2E（Chromium/Firefox/WebKit）",
+    "依赖与静态安全检查",
+    "备份恢复演练（真实 SQLite 恢复）",
+    "备份恢复演练（真实 PostgreSQL 16）",
+    "Docker Compose 生产部署冒烟"
+  ],
+  "required_check_names_source_run": 46846568150,
+  "conclusion": "FAIL: 默认分支为 master，但无 Ruleset，且 Fine-grained PAT 无仓库 Administration 权限（分支保护读取与 Ruleset 创建均 403）。需仓库管理员手动配置并验证；不得伪报为已完成。"
+}
