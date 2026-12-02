@@ -1,0 +1,17 @@
+== upgrade head ==
+INFO  [alembic.runtime.migration] Running upgrade b8c9d0e1f2a3 -> a1b2c3d4e5f6, v1.5 commerce: orders, payments, refunds, webhook dedup and ledger
+INFO  [alembic.runtime.migration] Running upgrade a1b2c3d4e5f6 -> a1b2c3d4e5f7, v1.5 AI governance: clause sources, suggestion provenance and audit columns
+INFO  [alembic.runtime.migration] Running upgrade a1b2c3d4e5f7 -> a1b2c3d4e5f8, v1.5 index alignment: created_at / refund query indexes
+INFO  [alembic.runtime.migration] Running upgrade a1b2c3d4e5f8 -> a1b2c3d4e5f9, v1.5.6 AI billing, budgets and reconciliation runs
+== check ==
+INFO  [alembic.runtime.plugins] setting up autogenerate plugin alembic.autogenerate.comments
+No new upgrade operations detected.
+== downgrade base ==
+INFO  [alembic.runtime.migration] Running downgrade 8b2b6070485b -> d0ffcfa1034e, v1.2 template governance formulas and migrations
+INFO  [alembic.runtime.migration] Running downgrade d0ffcfa1034e -> , initial schema
+== upgrade head again ==
+INFO  [alembic.runtime.migration] Running upgrade a1b2c3d4e5f7 -> a1b2c3d4e5f8, v1.5 index alignment: created_at / refund query indexes
+INFO  [alembic.runtime.migration] Running upgrade a1b2c3d4e5f8 -> a1b2c3d4e5f9, v1.5.6 AI billing, budgets and reconciliation runs
+== current ==
+INFO  [alembic.runtime.migration] Will assume non-transactional DDL.
+a1b2c3d4e5f9 (head)

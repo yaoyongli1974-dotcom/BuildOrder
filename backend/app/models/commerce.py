@@ -16,7 +16,7 @@ from app.models._types import jsonb
 
 ORDER_STATES = {"pending", "paid", "canceled", "expired", "refunded"}
 PAYMENT_STATES = {"pending", "succeeded", "failed", "refunded", "partially_refunded"}
-REFUND_STATES = {"pending", "succeeded", "failed"}
+REFUND_STATES = {"pending", "unknown", "succeeded", "failed"}
 WEBHOOK_STATES = {"received", "processed", "ignored", "failed", "rejected"}
 
 
@@ -146,9 +146,11 @@ class CommerceLedger(UUIDPkMixin, Base):
         Index("ix_ledger_order", "order_id"),
         Index("ix_ledger_payment", "payment_id"),
         Index("ix_ledger_created", "created_at"),
+        Index("uq_ledger_idempotency", "idempotency_key", unique=True),
     )
 
     entry_type: Mapped[str] = mapped_column(String(40), nullable=False)
+    idempotency_key: Mapped[Optional[str]] = mapped_column(String(120), nullable=True)
     direction: Mapped[str] = mapped_column(String(10), nullable=False, default="in")
     amount_cents: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
     currency: Mapped[str] = mapped_column(String(8), nullable=False, default="CNY")

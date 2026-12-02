@@ -68,3 +68,55 @@ class ClauseOut(BaseModel):
     effective_date: Optional[date]
     checksum: str
     created_at: datetime
+
+
+class AiUsageItemOut(BaseModel):
+    provider: str
+    model: str
+    status: str
+    calls: int
+    input_tokens: int
+    output_tokens: int
+    cost_micros: int
+
+
+class AiUsageOut(BaseModel):
+    items: list[AiUsageItemOut]
+    total_calls: int
+    total_input_tokens: int
+    total_output_tokens: int
+    total_cost_micros: int
+
+
+class AiBudgetOut(BaseModel):
+    scope_type: str
+    scope_id: str
+    period: str
+    period_start: str
+    limit_micros: int
+    used_micros: int
+    reserved_micros: int
+
+
+class AiPriceIn(BaseModel):
+    provider: str = Field(min_length=1, max_length=60)
+    model: str = Field(min_length=1, max_length=120)
+    version: str = Field(min_length=1, max_length=60)
+    input_price_micros_per_1k: int = Field(ge=0)
+    output_price_micros_per_1k: int = Field(ge=0)
+    currency: str = Field(default="CNY", max_length=8)
+
+
+class AiPriceOut(BaseModel):
+    model_config = ConfigDict(from_attributes=True)
+
+    id: str
+    provider: str
+    model: str
+    version: str
+    input_price_micros_per_1k: int
+    output_price_micros_per_1k: int
+    currency: str
+    effective_at: datetime
+    is_active: bool
+    created_at: datetime

@@ -274,7 +274,8 @@ def admin_analytics(db: Session = Depends(get_db), user=Depends(get_current_user
 def create_ai_suggestions(project_id: str, document_id: str, payload: AiSuggestIn,
                           request: Request, db: Session = Depends(get_db),
                           user=Depends(get_current_user)):
-    rows = ai_service.suggest(db, user, project_id, document_id, payload.fields, request=request)
+    rows = ai_service.suggest(db, user, project_id, document_id, payload.fields,
+                              request=request, request_id=payload.request_id)
     return [AiSuggestionOut.model_validate(r) for r in rows]
 
 

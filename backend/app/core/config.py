@@ -57,6 +57,21 @@ class Settings(BaseSettings):
     # 仅 staging/验收环境在明确知情时可临时设为 true；生产必须保持 false。
     ALLOW_SANDBOX_PAYMENTS: bool = False
 
+    # v1.5.6 AI 调用可靠性与计费（费用单位：micro-cents，1 分 = 1_000_000 micros）。
+    AI_MODEL_MAX_ATTEMPTS: int = 3
+    AI_RETRY_BASE_SECONDS: float = 0.5
+    AI_RETRY_MAX_SECONDS: float = 8.0
+    AI_TIMEOUT_SECONDS: int = 20
+    AI_CIRCUIT_FAILURE_THRESHOLD: int = 5
+    AI_CIRCUIT_RESET_SECONDS: int = 60
+    AI_MAX_CONCURRENCY: int = 4
+    AI_RATE_LIMIT_PER_MINUTE: int = 120
+    AI_DAILY_BUDGET_MICROS: int = 5_000_000_000
+    AI_MONTHLY_BUDGET_MICROS: int = 50_000_000_000
+    AI_USER_DAILY_BUDGET_MICROS: int = 500_000_000
+    AI_DEFAULT_INPUT_PRICE_MICROS_PER_1K: int = 30_000
+    AI_DEFAULT_OUTPUT_PRICE_MICROS_PER_1K: int = 60_000
+
     # 生产环境首次管理员初始化令牌；未配置时生产环境拒绝首个用户注册，防止公网抢占管理员。
     BOOTSTRAP_ADMIN_TOKEN: str = ""
     # 刷新令牌被重放时是否撤销该用户全部会话（默认开启）

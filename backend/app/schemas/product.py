@@ -294,6 +294,7 @@ class OnboardingOut(BaseModel):
 
 class AiSuggestIn(BaseModel):
     fields: Optional[list[str]] = None
+    request_id: Optional[str] = Field(default=None, max_length=100)
 
 
 class AiSuggestionOut(ORMModel):

@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import hashlib
 import json
-from datetime import timedelta
-from typing import Any, Optional
+import socket
+from datetime import datetime, timedelta
+from typing import Optional
 
 from fastapi import Request
 from sqlalchemy import func, select, update
@@ -21,11 +22,11 @@ from sqlalchemy.orm import Session
 from app.core.audit import record_audit
 from app.core.base import utcnow
 from app.core.errors import ApiError, err
+from app.models.ai_billing import AiBudget, AiCall, ReconciliationFinding, ReconciliationRun
 from app.models.commerce import (
-    ORDER_STATES, PAYMENT_STATES, REFUND_STATES, CommerceLedger, Order, OrderItem,
-    Payment, PaymentWebhookEvent, Refund,
+    CommerceLedger, Order, OrderItem, Payment, PaymentWebhookEvent, Refund,
 )
-from app.models.product import Plan, Subscription, SubscriptionEvent
+from app.models.product import Subscription, SubscriptionEvent
 from app.services import billing_service
 from app.services.payment_adapters import (
     PaymentProvider, WebhookEnvelope, get_provider, new_no,
@@ -35,16 +36,42 @@ ORDER_TTL_MINUTES = 30
 SUBSCRIPTION_DAYS = 30
 
 
+RESERVED_REFUND_STATES = ("pending", "unknown")
+
+
 def _ledger(db: Session, entry_type: str, amount_cents: int, *, direction: str = "in",
             order_id: str | None = None, payment_id: str | None = None,
             refund_id: str | None = None, subscription_id: str | None = None,
-            actor_id: str = "", detail: dict | None = None) -> CommerceLedger:
+            actor_id: str = "", detail: dict | None = None,
+            idempotency_key: str | None = None) -> CommerceLedger:
+    """写资金流水；幂等键由数据库唯一约束兜底，重复写入返回既有行。
+
+    使用 savepoint + flush，让并发唯一键冲突只回滚当前流水插入，不污染外层事务。
+    """
+    if idempotency_key:
+        existing = db.execute(select(CommerceLedger).where(
+            CommerceLedger.idempotency_key == idempotency_key)).scalar_one_or_none()
+        if existing:
+            return existing
     row = CommerceLedger(
         entry_type=entry_type, direction=direction, amount_cents=int(amount_cents),
         currency="CNY", order_id=order_id, payment_id=payment_id, refund_id=refund_id,
         subscription_id=subscription_id, actor_id=actor_id or "", detail=detail or {},
+        idempotency_key=idempotency_key,
     )
-    db.add(row)
+    if not idempotency_key:
+        db.add(row)
+        return row
+    try:
+        with db.begin_nested():
+            db.add(row)
+            db.flush()
+    except IntegrityError:
+        existing = db.execute(select(CommerceLedger).where(
+            CommerceLedger.idempotency_key == idempotency_key)).scalar_one_or_none()
+        if existing:
+            return existing
+        raise
     return row
 
 
@@ -335,7 +362,8 @@ def _activate_subscription(db: Session, order: Order, payment: Payment,
     )
     _ledger(db, "subscription_activated", 0, order_id=order.id, payment_id=payment.id,
             subscription_id=sub.id, actor_id=payment.id,
-            detail={"plan_code": order.plan_code, "period_end": str(sub.period_end)})
+            detail={"plan_code": order.plan_code, "period_end": str(sub.period_end)},
+            idempotency_key=f"subscription_activated:{payment.id}")
     if request is not None:
         record_audit(db, request, "commerce.subscription_activate", "subscription", sub.id,
                      order.organization_id, {"payment_no": payment.payment_no})
@@ -364,7 +392,8 @@ def _payment_succeeded(db: Session, provider: PaymentProvider, env: WebhookEnvel
     db.add(payment)
     _ledger(db, "payment_succeeded", payment.amount_cents, order_id=payment.order_id,
             payment_id=payment.id, actor_id=provider.name,
-            detail={"payment_no": payment.payment_no, "event_id": env.event_id})
+            detail={"payment_no": payment.payment_no, "event_id": env.event_id},
+            idempotency_key=f"payment_succeeded:{payment.id}")
     order = _lock(db, Order, payment.order_id)
     if order and order.status == "pending":
         order.status = "paid"
@@ -385,11 +414,12 @@ def _payment_failed(db: Session, provider: PaymentProvider, env: WebhookEnvelope
     payment.failure_reason = env.reason[:500]
     db.add(payment)
     _ledger(db, "payment_failed", 0, order_id=payment.order_id, payment_id=payment.id,
-            detail={"reason": env.reason[:200], "event_id": env.event_id})
+            detail={"reason": env.reason[:200], "event_id": env.event_id},
+            idempotency_key=f"payment_failed:{payment.id}")
 
 
 def _mark_refund_failed(db: Session, refund: Refund, reason: str) -> None:
-    """退款失败必须落状态与流水，避免永久悬挂在 pending 而占用可退余额。"""
+    """明确失败：释放资金占用并写不可覆盖的失败流水。"""
     if refund.status == "failed":
         return
     refund.status = "failed"
@@ -398,43 +428,71 @@ def _mark_refund_failed(db: Session, refund: Refund, reason: str) -> None:
     db.add(refund)
     _ledger(db, "refund_failed", 0, direction="out", order_id=refund.order_id,
             payment_id=refund.payment_id, refund_id=refund.id,
-            detail={"refund_no": refund.refund_no, "reason": reason[:200]})
+            detail={"refund_no": refund.refund_no, "reason": reason[:200]},
+            idempotency_key=f"refund_failed:{refund.id}")
+
+
+def _mark_refund_unknown(db: Session, refund: Refund, reason: str) -> None:
+    """结果未知：资金持续占用，等待渠道核实；禁止自动释放或重复退款。"""
+    if refund.status in ("succeeded", "failed"):
+        return
+    refund.status = "unknown"
+    refund.failure_reason = (reason or "provider_result_unknown")[:500]
+    refund.processed_at = None
+    db.add(refund)
+    _ledger(db, "refund_unknown", 0, direction="out", order_id=refund.order_id,
+            payment_id=refund.payment_id, refund_id=refund.id,
+            detail={"refund_no": refund.refund_no, "reason": reason[:200]},
+            idempotency_key=f"refund_unknown:{refund.id}")
 
 
 def _settle_refund(db: Session, refund: Refund, *, provider_refund_no: str,
                    request: Request | None = None) -> None:
+    # 无论同步还是回调路径，结算都必须先锁退款行，避免重复累加 refunded_cents。
+    locked = _lock(db, Refund, refund.id)
+    if locked is not None:
+        refund = locked
     if refund.status == "succeeded":
         return
+    payment = _lock(db, Payment, refund.payment_id)
+    if payment is None:
+        err(404, "PAYMENT_NOT_FOUND", "退款关联的支付记录不存在")
+    amount = int(refund.amount_cents)
+    if int(payment.refunded_cents) + amount > int(payment.amount_cents):
+        err(409, "REFUND_EXCEEDS_PAID", "退款结算将超过支付金额，已阻止",
+            {"amount_cents": int(payment.amount_cents),
+             "refunded_cents": int(payment.refunded_cents),
+             "refund_cents": amount})
     refund.status = "succeeded"
     refund.provider_refund_no = provider_refund_no or None
     refund.processed_at = utcnow()
     db.add(refund)
-    payment = _lock(db, Payment, refund.payment_id)
-    if payment:
-        payment.refunded_cents = int(payment.refunded_cents) + int(refund.amount_cents)
-        payment.status = ("refunded" if payment.refunded_cents >= payment.amount_cents
-                          else "partially_refunded")
-        db.add(payment)
-        _ledger(db, "refund_succeeded", refund.amount_cents, direction="out",
-                order_id=refund.order_id, payment_id=payment.id, refund_id=refund.id,
-                detail={"refund_no": refund.refund_no})
-        order = db.get(Order, payment.order_id)
-        if order and payment.status == "refunded":
-            order.status = "refunded"
-            db.add(order)
-            sub = _subscription_for_order(db, order)
-            if sub and sub.status in ("active", "trialing", "paused", "past_due"):
-                old = sub.status
-                sub.status = "canceled"
-                sub.cancel_at_period_end = True
-                sub.period_end = utcnow()
-                db.add(sub)
-                billing_service._record_event(
-                    db, sub, "refund_canceled", old, actor_id=refund.requested_by,
-                    detail={"refund_no": refund.refund_no, "payment_no": payment.payment_no})
-                _ledger(db, "subscription_refunded", 0, order_id=order.id,
-                        payment_id=payment.id, refund_id=refund.id,
-                        subscription_id=sub.id, detail={"refund_no": refund.refund_no})
+    payment.refunded_cents = int(payment.refunded_cents) + amount
+    payment.status = ("refunded" if payment.refunded_cents >= payment.amount_cents
+                      else "partially_refunded")
+    db.add(payment)
+    _ledger(db, "refund_succeeded", amount, direction="out",
+            order_id=refund.order_id, payment_id=payment.id, refund_id=refund.id,
+            detail={"refund_no": refund.refund_no},
+            idempotency_key=f"refund_succeeded:{refund.id}")
+    order = db.get(Order, payment.order_id)
+    if order and payment.status == "refunded":
+        order.status = "refunded"
+        db.add(order)
+        sub = _subscription_for_order(db, order)
+        if sub and sub.status in ("active", "trialing", "paused", "past_due"):
+            old = sub.status
+            sub.status = "canceled"
+            sub.cancel_at_period_end = True
+            sub.period_end = utcnow()
+            db.add(sub)
+            billing_service._record_event(
+                db, sub, "refund_canceled", old, actor_id=refund.requested_by,
+                detail={"refund_no": refund.refund_no, "payment_no": payment.payment_no})
+            _ledger(db, "subscription_refunded", 0, order_id=order.id,
+                    payment_id=payment.id, refund_id=refund.id,
+                    subscription_id=sub.id, detail={"refund_no": refund.refund_no},
+                    idempotency_key=f"subscription_refunded:{refund.id}")
     if request is not None:
         record_audit(db, request, "commerce.refund_settle", "refund", refund.id,
                      None, {"refund_no": refund.refund_no})
@@ -451,7 +509,7 @@ def _refund_succeeded(db: Session, provider: PaymentProvider, env: WebhookEnvelo
     if refund is None:
         refund = db.execute(select(Refund).join(Payment, Payment.id == Refund.payment_id).where(
             Payment.payment_no == env.payment_no, Refund.amount_cents == env.amount_cents,
-            Refund.status.in_(["pending", "failed"])).with_for_update()
+            Refund.status.in_(["pending", "unknown", "failed"])).with_for_update()
         ).scalars().first()
     if not refund:
         err(404, "REFUND_NOT_FOUND", "回调指向的退款记录不存在")
@@ -465,12 +523,14 @@ def _refund_failed(db: Session, provider: PaymentProvider, env: WebhookEnvelope)
         Refund.provider == provider.name,
         Refund.provider_refund_no == env.provider_refund_no).with_for_update()
     ).scalar_one_or_none()
-    if refund and refund.status == "pending":
-        refund.status = "failed"
-        refund.failure_reason = env.reason[:500]
-        db.add(refund)
-        _ledger(db, "refund_failed", 0, direction="out", refund_id=refund.id,
-                detail={"reason": env.reason[:200]})
+    if refund is None and env.payment_no:
+        refund = db.execute(select(Refund).join(
+            Payment, Payment.id == Refund.payment_id).where(
+            Payment.payment_no == env.payment_no,
+            Refund.status.in_(RESERVED_REFUND_STATES)).with_for_update()
+        ).scalars().first()
+    if refund and refund.status in RESERVED_REFUND_STATES:
+        _mark_refund_failed(db, refund, env.reason or "provider_declined")
 
 
 def handle_webhook(db: Session, *, provider_name: str, raw_body: bytes,
@@ -600,7 +660,8 @@ def request_refund(db: Session, user, payment_no: str, *, amount_cents: int,
             return existing
     # 可退余额必须扣除 pending 退款，避免并发部分退款合计超过支付金额。
     pending_cents = int(db.execute(select(func.coalesce(func.sum(Refund.amount_cents), 0)).where(
-        Refund.payment_id == payment.id, Refund.status == "pending")).scalar_one())
+        Refund.payment_id == payment.id,
+        Refund.status.in_(RESERVED_REFUND_STATES))).scalar_one())
     remaining = (int(payment.amount_cents) - int(payment.refunded_cents)
                  - pending_cents)
     if amount_cents > remaining:
@@ -615,9 +676,11 @@ def request_refund(db: Session, user, payment_no: str, *, amount_cents: int,
         requested_by=user.id, detail={},
     )
     db.add(refund)
+    db.flush()  # 先取得 UUID 主键，幂等流水键与 refund_id 才能稳定。
     _ledger(db, "refund_requested", amount_cents, direction="out", order_id=payment.order_id,
             payment_id=payment.id, refund_id=refund.id, actor_id=user.id,
-            detail={"refund_no": refund_no})
+            detail={"refund_no": refund_no},
+            idempotency_key=f"refund_requested:{refund.id}")
     try:
         db.commit()
     except IntegrityError:
@@ -639,6 +702,12 @@ def request_refund(db: Session, user, payment_no: str, *, amount_cents: int,
         _mark_refund_failed(db, refund, "provider_error")
         db.commit()
         raise
+    except (TimeoutError, socket.timeout, ConnectionError):
+        # 渠道结果未知：资金继续占用，进入待核实，不允许自动释放或立即重退。
+        _mark_refund_unknown(db, refund, "provider_result_unknown")
+        db.commit()
+        db.refresh(refund)
+        return refund
     except Exception:
         _mark_refund_failed(db, refund, "provider_error")
         db.commit()
@@ -647,6 +716,8 @@ def request_refund(db: Session, user, payment_no: str, *, amount_cents: int,
     if result.status == "succeeded":
         _settle_refund(db, refund, provider_refund_no=result.provider_refund_no,
                        request=request)
+    elif result.status == "unknown":
+        _mark_refund_unknown(db, refund, "provider_result_unknown")
     else:
         _mark_refund_failed(db, refund, result.status or "provider_declined")
     db.commit()
@@ -785,6 +856,11 @@ def reconciliation_report(db: Session) -> dict:
             CommerceLedger.entry_type == "refund_succeeded")))).scalars().all()
     over_refunded_payments = db.execute(select(Payment.id).where(
         Payment.refunded_cents > Payment.amount_cents)).scalars().all()
+    unknown_refunds = db.execute(select(Refund.id).where(
+        Refund.status == "unknown")).scalars().all()
+    ai_settled_cost = int(db.execute(select(func.coalesce(
+        func.sum(AiCall.billed_cost_micros), 0)).where(
+        AiCall.billing_status == "settled")).scalar_one())
     return {
         "orders_by_status": orders, "payments_by_status": payments,
         "refunds_by_status": refunds,
@@ -798,8 +874,282 @@ def reconciliation_report(db: Session) -> dict:
         "succeeded_payments_without_ledger": succeeded_without_order,
         "succeeded_refunds_without_ledger": succeeded_refunds_without_ledger,
         "over_refunded_payments": over_refunded_payments,
+        "unknown_refunds": unknown_refunds,
+        "ai_settled_cost_micros": ai_settled_cost,
         "consistent": not (paid_orders_without_payment or succeeded_without_order
                            or succeeded_refunds_without_ledger or over_refunded_payments
                            or ledger_paid_sum != paid_sum
                            or ledger_refund_sum != refund_sum),
     }
+
+
+# ---------- 可重复执行的对账任务（v1.5.6） ----------
+
+RECONCILIATION_CHECKS = (
+    "payment_ledger", "refund_ledger", "refund_amount", "refund_reserved",
+    "subscription_lifecycle", "ai_billing",
+)
+
+
+def _record_finding(db: Session, run: ReconciliationRun, finding_type: str, *,
+                    severity: str, entity_type: str, entity_id: str,
+                    evidence: dict, action: str = "", status: str = "manual") -> None:
+    db.add(ReconciliationFinding(
+        run_id=run.id, finding_type=finding_type, severity=severity,
+        entity_type=entity_type, entity_id=entity_id, evidence=evidence,
+        action=action, status=status, resolved_at=utcnow() if status == "fixed" else None,
+    ))
+    run.finding_count = int(run.finding_count) + 1
+    if status == "fixed":
+        run.fixed_count = int(run.fixed_count) + 1
+    else:
+        run.manual_count = int(run.manual_count) + 1
+
+
+def _check_payment_ledger(db: Session, run: ReconciliationRun, auto_fix: bool) -> int:
+    rows = db.execute(select(Payment).where(
+        Payment.status.in_(["succeeded", "refunded", "partially_refunded"]))).scalars().all()
+    checked = 0
+    for payment in rows:
+        checked += 1
+        exists = db.execute(select(CommerceLedger.id).where(
+            CommerceLedger.entry_type == "payment_succeeded",
+            CommerceLedger.payment_id == payment.id)).first()
+        if exists:
+            continue
+        if auto_fix:
+            _ledger(db, "payment_succeeded", payment.amount_cents,
+                    order_id=payment.order_id, payment_id=payment.id,
+                    actor_id="reconciliation",
+                    detail={"payment_no": payment.payment_no, "backfilled": True},
+                    idempotency_key=f"payment_succeeded:{payment.id}")
+            _record_finding(db, run, "payment_ledger_missing", severity="high",
+                            entity_type="payment", entity_id=payment.id,
+                            evidence={"payment_no": payment.payment_no,
+                                      "amount_cents": payment.amount_cents},
+                            action="backfilled payment_succeeded ledger", status="fixed")
+        else:
+            _record_finding(db, run, "payment_ledger_missing", severity="high",
+                            entity_type="payment", entity_id=payment.id,
+                            evidence={"payment_no": payment.payment_no,
+                                      "amount_cents": payment.amount_cents})
+    return checked
+
+
+def _check_refund_ledger(db: Session, run: ReconciliationRun, auto_fix: bool) -> int:
+    rows = db.execute(select(Refund).where(Refund.status == "succeeded")).scalars().all()
+    checked = 0
+    for refund in rows:
+        checked += 1
+        exists = db.execute(select(CommerceLedger.id).where(
+            CommerceLedger.entry_type == "refund_succeeded",
+            CommerceLedger.refund_id == refund.id)).first()
+        if exists:
+            continue
+        if auto_fix:
+            _ledger(db, "refund_succeeded", refund.amount_cents, direction="out",
+                    order_id=refund.order_id, payment_id=refund.payment_id,
+                    refund_id=refund.id, actor_id="reconciliation",
+                    detail={"refund_no": refund.refund_no, "backfilled": True},
+                    idempotency_key=f"refund_succeeded:{refund.id}")
+            _record_finding(db, run, "refund_ledger_missing", severity="high",
+                            entity_type="refund", entity_id=refund.id,
+                            evidence={"refund_no": refund.refund_no,
+                                      "amount_cents": refund.amount_cents},
+                            action="backfilled refund_succeeded ledger", status="fixed")
+        else:
+            _record_finding(db, run, "refund_ledger_missing", severity="high",
+                            entity_type="refund", entity_id=refund.id,
+                            evidence={"refund_no": refund.refund_no,
+                                      "amount_cents": refund.amount_cents})
+    return checked
+
+
+def _check_refund_amount(db: Session, run: ReconciliationRun, auto_fix: bool) -> int:
+    rows = db.execute(select(Payment).where(
+        Payment.refunded_cents > Payment.amount_cents)).scalars().all()
+    for payment in rows:
+        _record_finding(db, run, "refund_exceeds_paid", severity="critical",
+                        entity_type="payment", entity_id=payment.id,
+                        evidence={"amount_cents": int(payment.amount_cents),
+                                  "refunded_cents": int(payment.refunded_cents)})
+    return len(rows)
+
+
+def _check_refund_reserved(db: Session, run: ReconciliationRun, auto_fix: bool) -> int:
+    cutoff = utcnow() - timedelta(minutes=30)
+    rows = db.execute(select(Refund).where(
+        Refund.status.in_(RESERVED_REFUND_STATES),
+        Refund.created_at <= cutoff)).scalars().all()
+    for refund in rows:
+        _record_finding(db, run, "refund_requires_verification", severity="high",
+                        entity_type="refund", entity_id=refund.id,
+                        evidence={"refund_no": refund.refund_no, "status": refund.status,
+                                  "amount_cents": int(refund.amount_cents),
+                                  "created_at": str(refund.created_at)},
+                        action="manual channel verification required; funds stay reserved")
+    return len(rows)
+
+
+def _check_subscription_lifecycle(db: Session, run: ReconciliationRun,
+                                  auto_fix: bool) -> int:
+    now = utcnow()
+    expired = db.execute(select(Subscription).where(
+        Subscription.status.in_(["active", "trialing", "past_due", "paused"]),
+        Subscription.period_end.is_not(None),
+        Subscription.period_end <= now).with_for_update()).scalars().all()
+    for sub in expired:
+        if auto_fix:
+            old = sub.status
+            sub.status = "expired"
+            db.add(sub)
+            billing_service._record_event(
+                db, sub, "subscription_expired", old,
+                detail={"period_end": str(sub.period_end), "reconciled": True})
+            _ledger(db, "subscription_expired", 0, subscription_id=sub.id,
+                    actor_id="reconciliation",
+                    idempotency_key=f"subscription_expired:{sub.id}:{sub.period_end}")
+            _record_finding(db, run, "subscription_expired", severity="medium",
+                            entity_type="subscription", entity_id=sub.id,
+                            evidence={"period_end": str(sub.period_end)},
+                            action="marked expired", status="fixed")
+        else:
+            _record_finding(db, run, "subscription_expired", severity="medium",
+                            entity_type="subscription", entity_id=sub.id,
+                            evidence={"period_end": str(sub.period_end)})
+    active = db.execute(select(Subscription).where(
+        Subscription.status.in_(["active", "trialing"]))).scalars().all()
+    for sub in active:
+        events = db.execute(select(SubscriptionEvent.event).where(
+            SubscriptionEvent.subscription_id == sub.id,
+            SubscriptionEvent.event.in_(["payment_activated", "trial_started"]))).first()
+        if not events:
+            _record_finding(db, run, "entitlement_without_source", severity="high",
+                            entity_type="subscription", entity_id=sub.id,
+                            evidence={"plan_code": sub.plan_code, "status": sub.status})
+    return len(expired) + len(active)
+
+
+def _check_ai_billing(db: Session, run: ReconciliationRun, auto_fix: bool) -> int:
+    rows = db.execute(select(AiCall)).scalars().all()
+    for call in rows:
+        if call.billing_status == "settled" and int(call.billed_cost_micros or 0) != int(
+                call.actual_cost_micros or 0):
+            _record_finding(db, run, "ai_cost_mismatch", severity="high",
+                            entity_type="ai_call", entity_id=call.id,
+                            evidence={"billed_cost_micros": int(call.billed_cost_micros or 0),
+                                      "actual_cost_micros": int(call.actual_cost_micros or 0)})
+        if int(call.billed_cost_micros or 0) > 0 and not call.price_version_id:
+            _record_finding(db, run, "ai_price_snapshot_missing", severity="critical",
+                            entity_type="ai_call", entity_id=call.id,
+                            evidence={"provider": call.provider, "model": call.model,
+                                      "billed_cost_micros": int(call.billed_cost_micros)})
+        if call.status == "unknown" and call.created_at <= utcnow() - timedelta(minutes=30):
+            _record_finding(db, run, "ai_unknown_call", severity="medium",
+                            entity_type="ai_call", entity_id=call.id,
+                            evidence={"provider": call.provider, "model": call.model,
+                                      "provider_request_id": call.provider_request_id})
+    # 预算占用必须能由未结算调用解释；差额说明预算泄漏或重复结算。
+    pending_calls = db.execute(select(AiCall).where(
+        AiCall.billing_status.in_(("reserved", "unknown")))).scalars().all()
+    for budget in db.execute(select(AiBudget)).scalars().all():
+        try:
+            if budget.period == "monthly":
+                start = datetime.strptime(budget.period_start, "%Y-%m")
+            else:
+                start = datetime.strptime(budget.period_start, "%Y-%m-%d")
+        except ValueError:
+            start = datetime(1970, 1, 1)
+        expected = 0
+        for call in pending_calls:
+            if call.created_at < start:
+                continue
+            if budget.scope_type == "user" and call.user_id != budget.scope_id:
+                continue
+            if budget.scope_type == "organization" and call.organization_id != budget.scope_id:
+                continue
+            if budget.scope_type == "global":
+                pass
+            elif budget.scope_type not in {"user", "organization"}:
+                continue
+            expected += int(call.estimated_cost_micros or 0)
+        actual = int(budget.reserved_micros or 0)
+        if actual != expected:
+            _record_finding(
+                db, run, "ai_budget_leak", severity="high",
+                entity_type="ai_budget", entity_id=budget.id,
+                evidence={"scope_type": budget.scope_type, "scope_id": budget.scope_id,
+                          "period": budget.period, "period_start": budget.period_start,
+                          "reserved_micros": actual, "expected_micros": expected},
+                action="manual review: reserved budget does not match unsettled calls",
+                status="manual")
+    return len(rows)
+
+
+CHECK_FUNCS = {
+    "payment_ledger": _check_payment_ledger,
+    "refund_ledger": _check_refund_ledger,
+    "refund_amount": _check_refund_amount,
+    "refund_reserved": _check_refund_reserved,
+    "subscription_lifecycle": _check_subscription_lifecycle,
+    "ai_billing": _check_ai_billing,
+}
+
+
+def run_reconciliation(db: Session, *, trigger: str = "manual", auto_fix: bool = False,
+                       run_id: str | None = None, actor_id: str = "") -> ReconciliationRun:
+    """可重复执行、可断点恢复的对账任务。
+
+    每个检查完成后立即把检查名写入 run.detail.checks 并提交；进程中断后可用
+    同一 run_id 继续，已完成的检查不会重复执行。所有修复动作本身幂等。
+    """
+    if run_id:
+        run = db.get(ReconciliationRun, run_id)
+        if run is None:
+            err(404, "RECONCILIATION_RUN_NOT_FOUND", "对账任务不存在")
+        if run.status == "completed":
+            return run
+        run.status = "running"
+        db.add(run)
+        db.commit()
+    else:
+        run = ReconciliationRun(
+            run_no=new_no("REC"), status="running", trigger=trigger[:40],
+            auto_fix=bool(auto_fix), cursor="", checked_counts={}, detail={"checks": []},
+        )
+        db.add(run)
+        db.commit()
+        db.refresh(run)
+    completed = set((run.detail or {}).get("checks") or [])
+    try:
+        for name in RECONCILIATION_CHECKS:
+            if name in completed:
+                continue
+            checked = CHECK_FUNCS[name](db, run, bool(run.auto_fix))
+            counts = dict(run.checked_counts or {})
+            counts[name] = int(checked)
+            run.checked_counts = counts
+            run.cursor = name
+            detail = dict(run.detail or {})
+            detail["checks"] = list(completed) + [name]
+            run.detail = detail
+            db.add(run)
+            db.commit()
+            completed.add(name)
+        run.status = "completed"
+        run.finished_at = utcnow()
+        run.cursor = ""
+        db.add(run)
+        db.commit()
+    except Exception as exc:
+        db.rollback()
+        run = db.get(ReconciliationRun, run.id)
+        if run:
+            run.status = "failed"
+            run.error = str(exc)[:1000]
+            run.finished_at = utcnow()
+            db.add(run)
+            db.commit()
+        raise
+    db.refresh(run)
+    return run

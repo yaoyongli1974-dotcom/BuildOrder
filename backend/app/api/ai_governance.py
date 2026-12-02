@@ -1,14 +1,20 @@
 """v1.5 AI 治理：上下文、质量检查、模型状态与规范条文来源库。"""
+from datetime import datetime
+
 from fastapi import APIRouter, Depends, Query, Request
+from sqlalchemy import select
 from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_system_admin
+from app.models.ai_billing import AiPriceVersion
 from app.schemas.ai_governance import (
-    AiCheckOut, AiContextOut, ClauseImportIn, ClauseOut,
+    AiBudgetOut, AiCheckOut, AiContextOut, AiPriceIn, AiPriceOut, AiUsageOut,
+    ClauseImportIn, ClauseOut,
 )
-from app.services import ai_service
+from app.services import ai_billing_service, ai_service
 from app.services.ai_model_adapters import providers_info
+from app.services.organization_service import check_org_access
 
 router = APIRouter(prefix="/ai", tags=["v1.5 AI 编制"])
 
@@ -17,6 +23,55 @@ router = APIRouter(prefix="/ai", tags=["v1.5 AI 编制"])
 def list_providers(user=Depends(get_current_user)):
     return {"providers": providers_info(), "default": "local-rules",
             "note": "未配置模型端点时仅使用本地规则；模型输出必须人工确认。"}
+
+
+@router.get("/usage", response_model=AiUsageOut, summary="AI 调用量与费用统计")
+def usage(since: datetime | None = None, until: datetime | None = None,
+          provider: str | None = None, model: str | None = None,
+          user_id: str | None = None, organization_id: str | None = None,
+          db: Session = Depends(get_db), user=Depends(get_current_user)):
+    target_user = user_id or user.id
+    if target_user != user.id and user.role != "system_admin":
+        from app.core.errors import err
+        err(403, "ADMIN_REQUIRED", "仅系统管理员可查看其他用户用量")
+    if organization_id:
+        check_org_access(db, user, organization_id, "admin")
+        target_user = user_id  # 组织维度统计时不强制限定个人
+    return ai_billing_service.usage_summary(
+        db, user_id=target_user, organization_id=organization_id,
+        provider=provider, model=model, since=since, until=until)
+
+
+@router.get("/budgets", response_model=list[AiBudgetOut], summary="AI 预算使用情况")
+def budgets(organization_id: str | None = None, db: Session = Depends(get_db),
+            user=Depends(get_current_user)):
+    if organization_id:
+        check_org_access(db, user, organization_id, "admin")
+    return ai_billing_service.budget_usage(
+        db, user_id=user.id, organization_id=organization_id)
+
+
+@router.get("/prices", response_model=list[AiPriceOut], summary="AI 模型价格版本")
+def list_prices(provider: str | None = None, model: str | None = None,
+                db: Session = Depends(get_db), user=Depends(get_current_user)):
+    stmt = select(AiPriceVersion).order_by(AiPriceVersion.effective_at.desc())
+    if provider:
+        stmt = stmt.where(AiPriceVersion.provider == provider)
+    if model:
+        stmt = stmt.where(AiPriceVersion.model == model)
+    return list(db.execute(stmt.limit(200)).scalars().all())
+
+
+@router.post("/prices", response_model=AiPriceOut, status_code=201,
+             summary="新增 AI 模型价格版本（仅系统管理员）")
+def create_price(payload: AiPriceIn, request: Request,
+                 db: Session = Depends(get_db),
+                 admin=Depends(require_system_admin)):
+    return ai_billing_service.create_price_version(
+        db, provider=payload.provider, model=payload.model, version=payload.version,
+        input_price_micros_per_1k=payload.input_price_micros_per_1k,
+        output_price_micros_per_1k=payload.output_price_micros_per_1k,
+        currency=payload.currency, created_by=admin.id)
 
 
 @router.get("/projects/{project_id}/documents/{document_id}/context",

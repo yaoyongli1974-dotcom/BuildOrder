@@ -11,6 +11,7 @@ from __future__ import annotations
 import hashlib
 import json
 import re
+import uuid
 from datetime import date
 
 from sqlalchemy import select
@@ -19,12 +20,14 @@ from sqlalchemy.orm import Session
 from app.core.audit import record_audit
 from app.core.base import utcnow
 from app.core.errors import err
+from app.models.ai_billing import AiCall
 from app.models.ai_governance import StandardClause
 from app.models.document import Document, DocumentData
 from app.models.product import AiSuggestion
 from app.models.project import Project
 from app.models.template import Template, TemplateVersion
 from app.schemas.document import DocumentSaveIn
+from app.services import ai_billing_service as billing
 from app.services import ai_model_adapters as adapters
 from app.services.billing_service import check_feature
 from app.services.document_service import save_document
@@ -126,9 +129,44 @@ def context_snapshot(db: Session, user, project_id: str, document_id: str) -> di
     }
 
 
+def _existing_suggestions(db: Session, call_id: str) -> list[AiSuggestion]:
+    return list(db.execute(select(AiSuggestion).where(
+        AiSuggestion.ai_call_id == call_id).order_by(
+        AiSuggestion.created_at.asc())).scalars().all())
+
+
+def _run_provider(db: Session, user, project: Project, doc: Document,
+                  provider, context: dict, request_id: str):
+    """执行一次供应商调用并落账本；异常由调用方决定降级/释放。"""
+    organization_id = getattr(project, "organization_id", None)
+    model = getattr(provider, "model", None) or getattr(provider, "version", "")
+    call, _ = billing.reserve_call(
+        db, user=user, organization_id=organization_id, project_id=project.id,
+        document_id=doc.id, provider=provider.name, model=str(model)[:120],
+        request_id=request_id, context=context,
+        output_reserve=(0 if provider.name == "local-rules" else 800))
+    try:
+        if hasattr(provider, "call"):
+            result = provider.call(context, idempotency_key=call.request_id)
+        else:  # 兼容第三方适配器仅实现 suggest()
+            result = adapters.ProviderResult(suggestions=provider.suggest(context))
+    except adapters.ProviderUnknown as exc:
+        billing.mark_unknown(db, call, error_type=type(exc).__name__)
+        raise
+    except Exception as exc:
+        billing.release_call(db, call, status="failed", error_type=type(exc).__name__)
+        raise
+    billing.settle_success(db, call, usage=result.usage, result_summary={
+        "attempts": result.attempts, "provider_request_id": result.provider_request_id,
+        "latency_ms": result.latency_ms,
+    })
+    return call, result
+
+
 def suggest(db: Session, user, project_id: str, document_id: str,
             fields: list[str] | None = None, request=None,
-            preferred_provider: str | None = None) -> list[AiSuggestion]:
+            preferred_provider: str | None = None,
+            request_id: str | None = None) -> list[AiSuggestion]:
     check_project_access(db, user, project_id, "editor")
     check_feature(db, user, "ai_suggestions", project_id=project_id)
     doc, project, ver, data, schema_fields, clause_rows = _document_context(
@@ -145,20 +183,42 @@ def suggest(db: Session, user, project_id: str, document_id: str,
     context["fields"] = [f for f in context["fields"] if f["name"] in set(candidates)]
     allowed = set(candidates)
 
+    base_request_id = (request_id or "").strip()[:100] or uuid.uuid4().hex
+    candidate_ids = [base_request_id, f"{base_request_id}:http",
+                     f"{base_request_id}:local"]
+    existing_calls = db.execute(select(AiCall).where(
+        AiCall.request_id.in_(candidate_ids)).order_by(
+        AiCall.created_at.asc())).scalars().all()
+    for existing in existing_calls:
+        if existing.status == "succeeded":
+            rows = _existing_suggestions(db, existing.id)
+            if rows:
+                return rows
+    if existing_calls:
+        latest = existing_calls[-1]
+        err(409, "AI_REQUEST_DUPLICATE", "该 request_id 已处理或正在处理，请更换 request_id",
+            {"status": latest.status, "ai_call_id": latest.id})
+
     fallback_reason = ""
     provider = adapters.resolve_provider(preferred_provider)
+    http_request_id = (base_request_id if provider.name == "local-rules"
+                       else f"{base_request_id}:http")
+    call: AiCall | None = None
     try:
         if not provider.available():
             raise adapters.ProviderUnavailable("provider unavailable")
-        drafts = adapters.validate_suggestions(provider.suggest(context), allowed,
-                                               clause_index)
+        call, result = _run_provider(db, user, project, doc, provider, context,
+                                     http_request_id)
+        drafts = adapters.validate_suggestions(result.suggestions, allowed, clause_index)
     except Exception as exc:  # 任何模型异常都不得阻断人工填写，直接降级
         fallback_reason = adapters.sanitize_text(str(exc), 300)
         provider = adapters.REGISTRY["local-rules"]
         try:
-            drafts = adapters.validate_suggestions(provider.suggest(context), allowed,
-                                                   clause_index)
-        except Exception:
+            call, result = _run_provider(
+                db, user, project, doc, provider, context, f"{base_request_id}:local")
+            drafts = adapters.validate_suggestions(result.suggestions, allowed, clause_index)
+        except Exception as fallback_exc:
+            fallback_reason = adapters.sanitize_text(str(fallback_exc), 300)
             drafts = []
     if not drafts:
         err(422, "NOTHING_TO_SUGGEST", "没有可用的工程档案或默认值可生成建议")
@@ -176,7 +236,7 @@ def suggest(db: Session, user, project_id: str, document_id: str,
             status="pending", requested_by=user.id,
             source_ref=draft.source_ref or {"type": draft.source_type},
             model_version=model_version, context_hash=context_hash,
-            confidence=draft.confidence,
+            confidence=draft.confidence, ai_call_id=call.id if call else None,
         )
         db.add(row)
         out.append(row)
@@ -184,6 +244,9 @@ def suggest(db: Session, user, project_id: str, document_id: str,
         "fields": [r.field for r in out], "provider": provider.name,
         "model_version": model_version, "context_hash": context_hash,
         "fallback": fallback_reason[:200],
+        "ai_call_id": call.id if call else None,
+        "request_id": base_request_id,
+        "billed_cost_micros": call.billed_cost_micros if call else 0,
     })
     db.commit()
     for row in out:

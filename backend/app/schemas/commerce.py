@@ -103,3 +103,39 @@ class LedgerOut(BaseModel):
 
 class SubscriptionActionIn(BaseModel):
     reason: str = Field(default="", max_length=500)
+
+
+class ReconciliationRunIn(BaseModel):
+    auto_fix: bool = False
+    run_id: Optional[str] = Field(default=None, max_length=36)
+
+
+class ReconciliationRunOut(ORMModel):
+    id: str
+    run_no: str
+    status: str
+    trigger: str
+    auto_fix: bool
+    cursor: str
+    checked_counts: dict = Field(default_factory=dict)
+    finding_count: int
+    fixed_count: int
+    manual_count: int
+    error: str
+    detail: dict = Field(default_factory=dict)
+    started_at: datetime
+    finished_at: Optional[datetime]
+
+
+class ReconciliationFindingOut(ORMModel):
+    id: str
+    run_id: str
+    finding_type: str
+    severity: str
+    entity_type: str
+    entity_id: str
+    status: str
+    evidence: dict = Field(default_factory=dict)
+    action: str
+    resolved_at: Optional[datetime]
+    created_at: datetime

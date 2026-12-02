@@ -1,23 +1,32 @@
-"""v1.5 可插拔 AI 模型适配层。
+"""v1.5.6 可插拔 AI 模型适配层：可靠性、用量与结构校验。
 
-默认只启用本地规则引擎，不依赖付费大模型。配置 AI_MODEL_ENDPOINT 后可接入
-OpenAI 兼容的 HTTP 服务；任何不可用、超时、非结构化或越权输出都必须自动降级
-到本地规则引擎，且模型输出只能作为「待人工确认的建议」，不得直接写入正式资料。
+默认只启用本地规则引擎。配置 AI_MODEL_ENDPOINT 后可接入 OpenAI 兼容 HTTP 服务。
+本层只负责「拿到合法建议 + 原始 usage」，计费、预算与持久化由 ai_billing_service 负责。
+安全边界：任何不可用、超时、非结构化或越权输出都必须降级到本地规则，且模型输出
+只能作为待人工确认的建议，不得直接写入正式资料。
 """
 from __future__ import annotations
 
 import json
 import os
+import random
 import re
+import socket
+import threading
+import time
 import urllib.error
 import urllib.request
-from dataclasses import dataclass
+from collections import deque
+from dataclasses import dataclass, field
 from typing import Any, Protocol
+
+from app.core.config import settings
 
 SOURCE_TYPES = {"project_profile", "template_default", "standard_clause"}
 MAX_FIELD_LEN = 150
 MAX_VALUE_LEN = 2000
 MAX_RATIONALE_LEN = 1000
+RETRYABLE_STATUS = {429, 500, 502, 503, 504}
 
 _INJECTION_RE = re.compile(
     r"(ignore\s+(all\s+)?(the\s+)?(previous|above|prior)\s+instructions?"
@@ -34,8 +43,38 @@ class ProviderUnavailable(RuntimeError):
     """模型未配置或调用失败，调用方应降级到本地规则引擎。"""
 
 
+class ProviderRetryable(ProviderUnavailable):
+    """429/5xx/连接失败：在预算内可安全重试。"""
+
+    def __init__(self, message: str, *, status_code: int = 0, retry_after: float = 0.0):
+        super().__init__(message)
+        self.status_code = status_code
+        self.retry_after = retry_after
+
+
+class ProviderUnknown(ProviderUnavailable):
+    """请求可能已被供应商执行（读超时/连接重置）：不得盲目重放或直接释放预算。"""
+
+
+class ProviderCircuitOpen(ProviderUnavailable):
+    """供应商熔断打开，快速失败。"""
+
+
+class ProviderRateLimited(ProviderUnavailable):
+    """本地限流拒绝，不重试、不扣费。"""
+
+
 class InvalidModelOutput(ValueError):
     """模型输出未通过结构化校验。"""
+
+
+@dataclass(frozen=True)
+class ProviderResult:
+    suggestions: list[dict]
+    usage: dict = field(default_factory=dict)
+    provider_request_id: str | None = None
+    attempts: int = 1
+    latency_ms: int = 0
 
 
 @dataclass(frozen=True)
@@ -77,18 +116,24 @@ class LocalRulesProvider:
     def available(self) -> bool:
         return True
 
+    def call(self, context: dict, **_: Any) -> ProviderResult:
+        started = time.monotonic()
+        return ProviderResult(
+            suggestions=self.suggest(context), usage={}, attempts=1,
+            latency_ms=int((time.monotonic() - started) * 1000))
+
     def suggest(self, context: dict) -> list[dict]:
         project = context.get("project") or {}
         out: list[dict] = []
-        for field in context.get("fields") or []:
-            name = field.get("name") or ""
-            if not name or field.get("current"):
+        for field_spec in context.get("fields") or []:
+            name = field_spec.get("name") or ""
+            if not name or field_spec.get("current"):
                 continue
             value = project.get(name) or ""
             source = "project_profile"
             rationale = "来自工程档案的对应字段"
             if not value:
-                default = field.get("default")
+                default = field_spec.get("default")
                 if default not in (None, ""):
                     value = str(default)
                     source = "template_default"
@@ -100,8 +145,76 @@ class LocalRulesProvider:
         return out
 
 
+class _CircuitBreaker:
+    """进程内 Closed / Open / Half-Open 熔断器。
+
+    多 worker 下每个进程独立计数；生产应结合网关级限流，文档已注明。
+    """
+
+    def __init__(self, threshold: int, reset_seconds: float):
+        self.threshold = max(1, threshold)
+        self.reset_seconds = max(0.0, reset_seconds)
+        self._lock = threading.Lock()
+        self._failures = 0
+        self._opened_at = 0.0
+        self._half_open = False
+
+    def before_call(self) -> None:
+        with self._lock:
+            if self._opened_at and not self._half_open:
+                if time.monotonic() - self._opened_at < self.reset_seconds:
+                    raise ProviderCircuitOpen("供应商熔断中，请稍后重试")
+                self._half_open = True
+            return
+
+    def record_success(self) -> None:
+        with self._lock:
+            self._failures = 0
+            self._opened_at = 0.0
+            self._half_open = False
+
+    def record_failure(self) -> None:
+        with self._lock:
+            self._failures += 1
+            if self._half_open or self._failures >= self.threshold:
+                self._opened_at = time.monotonic()
+                self._half_open = False
+
+    def state(self) -> str:
+        with self._lock:
+            if not self._opened_at:
+                return "closed"
+            if self._half_open:
+                return "half-open"
+            if time.monotonic() - self._opened_at >= self.reset_seconds:
+                return "half-open"
+            return "open"
+
+    def reset(self) -> None:
+        with self._lock:
+            self._failures = 0
+            self._opened_at = 0.0
+            self._half_open = False
+
+
+class _RateLimiter:
+    def __init__(self, per_minute: int):
+        self.per_minute = max(1, per_minute)
+        self._lock = threading.Lock()
+        self._hits: deque[float] = deque()
+
+    def check(self) -> None:
+        now = time.monotonic()
+        with self._lock:
+            while self._hits and now - self._hits[0] > 60:
+                self._hits.popleft()
+            if len(self._hits) >= self.per_minute:
+                raise ProviderRateLimited("AI 供应商本地限流，请稍后重试")
+            self._hits.append(now)
+
+
 class HttpModelProvider:
-    """OpenAI 兼容的最小 HTTP 适配器；未配置端点时不可用。"""
+    """OpenAI 兼容 HTTP 适配器：有界重试、抖动、Retry-After、熔断与限流。"""
 
     name = "http-model"
     version = "http-model-v1"
@@ -110,13 +223,69 @@ class HttpModelProvider:
         self.endpoint = (os.getenv("AI_MODEL_ENDPOINT") or "").strip()
         self.token = (os.getenv("AI_MODEL_TOKEN") or "").strip()
         self.model = (os.getenv("AI_MODEL_NAME") or "gpt-4o-mini").strip()
+        self._breaker = _CircuitBreaker(
+            settings.AI_CIRCUIT_FAILURE_THRESHOLD, settings.AI_CIRCUIT_RESET_SECONDS)
+        self._limiter = _RateLimiter(settings.AI_RATE_LIMIT_PER_MINUTE)
+        self._semaphore = threading.BoundedSemaphore(max(1, settings.AI_MAX_CONCURRENCY))
 
     def available(self) -> bool:
         return bool(self.endpoint)
 
-    def suggest(self, context: dict) -> list[dict]:
+    def reliability_state(self) -> dict:
+        return {"circuit": self._breaker.state(),
+                "rate_limit_per_minute": self._limiter.per_minute,
+                "max_concurrency": settings.AI_MAX_CONCURRENCY}
+
+    def reset_reliability(self) -> None:
+        self._breaker.reset()
+        with self._limiter._lock:  # noqa: SLF001 - 测试/运维显式重置
+            self._limiter._hits.clear()
+
+    def _backoff(self, attempt: int, retry_after: float = 0.0) -> float:
+        if retry_after > 0:
+            return min(retry_after, settings.AI_RETRY_MAX_SECONDS)
+        base = settings.AI_RETRY_BASE_SECONDS * (2 ** max(0, attempt - 1))
+        return min(settings.AI_RETRY_MAX_SECONDS, base + random.uniform(0, base / 2))
+
+    def _post(self, payload: dict, idempotency_key: str | None = None) -> dict:
+        headers = {"Content-Type": "application/json",
+                   **({"Authorization": f"Bearer {self.token}"} if self.token else {})}
+        if idempotency_key:
+            # 供应商若支持幂等键，可在 5xx/429 重试时避免重复执行与重复计费。
+            headers["Idempotency-Key"] = idempotency_key[:120]
+        req = urllib.request.Request(
+            self.endpoint, data=json.dumps(payload).encode("utf-8"), method="POST",
+            headers=headers)
+        try:
+            with urllib.request.urlopen(  # noqa: S310  # nosec B310 - 管理员配置的端点
+                    req, timeout=settings.AI_TIMEOUT_SECONDS) as resp:
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as exc:
+            retry_after = 0.0
+            try:
+                retry_after = float(exc.headers.get("Retry-After") or 0)
+            except (TypeError, ValueError):
+                retry_after = 0.0
+            if exc.code in RETRYABLE_STATUS:
+                raise ProviderRetryable(
+                    f"供应商 HTTP {exc.code}", status_code=exc.code,
+                    retry_after=retry_after) from exc
+            raise ProviderUnavailable(f"供应商 HTTP {exc.code}") from exc
+        except (TimeoutError, socket.timeout) as exc:
+            raise ProviderUnknown("供应商响应超时，结果未知") from exc
+        except urllib.error.URLError as exc:
+            reason = exc.reason
+            if isinstance(reason, ConnectionRefusedError):
+                raise ProviderRetryable("供应商连接被拒绝") from exc
+            raise ProviderUnknown("供应商连接中断，结果未知") from exc
+        except ValueError as exc:
+            raise InvalidModelOutput("供应商响应不是合法 JSON") from exc
+
+    def call(self, context: dict, *, max_attempts: int | None = None,
+             idempotency_key: str | None = None) -> ProviderResult:
         if not self.available():
             raise ProviderUnavailable("AI_MODEL_ENDPOINT 未配置")
+        attempts_limit = max(1, max_attempts or settings.AI_MODEL_MAX_ATTEMPTS)
         payload = {
             "model": self.model,
             "temperature": 0,
@@ -130,24 +299,48 @@ class HttpModelProvider:
                 {"role": "user", "content": json.dumps(context, ensure_ascii=False)},
             ],
         }
-        req = urllib.request.Request(
-            self.endpoint, data=json.dumps(payload).encode("utf-8"), method="POST",
-            headers={"Content-Type": "application/json",
-                     **({"Authorization": f"Bearer {self.token}"} if self.token else {})})
+        started = time.monotonic()
+        self._breaker.before_call()
+        self._limiter.check()
+        if not self._semaphore.acquire(timeout=settings.AI_TIMEOUT_SECONDS):
+            raise ProviderUnavailable("AI 供应商并发已满")
         try:
-            with urllib.request.urlopen(req, timeout=20) as resp:  # noqa: S310  # nosec B310 - 管理员配置的端点
-                body = json.loads(resp.read().decode("utf-8"))
-        except (urllib.error.URLError, TimeoutError, ValueError) as exc:
-            raise ProviderUnavailable(f"模型调用失败: {sanitize_text(exc, 200)}") from exc
-        content = (body.get("choices") or [{}])[0].get("message", {}).get("content", "")
-        try:
-            parsed = json.loads(content)
-        except (TypeError, ValueError) as exc:
-            raise InvalidModelOutput("模型未返回合法 JSON") from exc
-        suggestions = parsed.get("suggestions") if isinstance(parsed, dict) else parsed
-        if not isinstance(suggestions, list):
-            raise InvalidModelOutput("模型输出缺少 suggestions 数组")
-        return suggestions
+            last_error: Exception | None = None
+            for attempt in range(1, attempts_limit + 1):
+                try:
+                    body = self._post(payload, idempotency_key=idempotency_key)
+                    content = (body.get("choices") or [{}])[0].get(
+                        "message", {}).get("content", "")
+                    try:
+                        parsed = json.loads(content)
+                    except (TypeError, ValueError) as exc:
+                        raise InvalidModelOutput("模型未返回合法 JSON") from exc
+                    suggestions = (parsed.get("suggestions")
+                                   if isinstance(parsed, dict) else parsed)
+                    if not isinstance(suggestions, list):
+                        raise InvalidModelOutput("模型输出缺少 suggestions 数组")
+                    self._breaker.record_success()
+                    usage = body.get("usage") if isinstance(body.get("usage"), dict) else {}
+                    request_id = body.get("id") or body.get("request_id")
+                    return ProviderResult(
+                        suggestions=suggestions, usage=usage,
+                        provider_request_id=str(request_id)[:120] if request_id else None,
+                        attempts=attempt, latency_ms=int((time.monotonic() - started) * 1000))
+                except ProviderRetryable as exc:
+                    last_error = exc
+                    self._breaker.record_failure()
+                    if attempt >= attempts_limit:
+                        break
+                    time.sleep(self._backoff(attempt, exc.retry_after))
+                except (ProviderUnknown, ProviderUnavailable):
+                    self._breaker.record_failure()
+                    raise
+            raise ProviderRetryable(str(last_error or "供应商调用失败"))
+        finally:
+            self._semaphore.release()
+
+    def suggest(self, context: dict) -> list[dict]:
+        return self.call(context).suggestions
 
 
 REGISTRY: dict[str, AiModelProvider] = {
@@ -192,7 +385,6 @@ def validate_suggestions(raw: Any, allowed_fields: set[str],
         if source_type == "standard_clause":
             clause = clauses.get(clause_id) if isinstance(clause_id, str) else None
             if clause is None:
-                # 找不到可核实条文时拒绝该条，绝不保留模型编造的引用。
                 continue
             source_ref.update({"clause_id": clause["id"], "code": clause["code"],
                                "clause_no": clause["clause_no"],
@@ -218,5 +410,11 @@ def validate_suggestions(raw: Any, allowed_fields: set[str],
 
 
 def providers_info() -> list[dict]:
-    return [{"name": p.name, "version": p.version, "available": p.available()}
-            for p in REGISTRY.values()]
+    out = []
+    for provider in REGISTRY.values():
+        item = {"name": provider.name, "version": provider.version,
+                "available": provider.available()}
+        if isinstance(provider, HttpModelProvider):
+            item["reliability"] = provider.reliability_state()
+        out.append(item)
+    return out

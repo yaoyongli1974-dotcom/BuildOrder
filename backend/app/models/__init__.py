@@ -25,3 +25,6 @@ from app.models.commerce import (  # noqa: F401
     CommerceLedger, Order, OrderItem, Payment, PaymentWebhookEvent, Refund,
 )
 from app.models.ai_governance import StandardClause  # noqa: F401
+from app.models.ai_billing import (  # noqa: F401
+    AiBudget, AiCall, AiPriceVersion, ReconciliationFinding, ReconciliationRun,
+)

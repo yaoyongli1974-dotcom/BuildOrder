@@ -250,3 +250,7 @@ class AiSuggestion(UUIDPkMixin, TimestampMixin, Base):
     model_version: Mapped[str] = mapped_column(String(60), nullable=False, default="")
     context_hash: Mapped[str] = mapped_column(String(64), nullable=False, default="")
     confidence: Mapped[float] = mapped_column(Float, nullable=False, default=0.0)
+    # v1.5.6：关联调用账本，重复 request_id 可直接返回既有建议且不重复计费。
+    ai_call_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("ai_calls.id", ondelete="SET NULL"), nullable=True, index=True)
+

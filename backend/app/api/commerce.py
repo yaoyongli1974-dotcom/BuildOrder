@@ -7,10 +7,12 @@ from sqlalchemy.orm import Session
 
 from app.core.database import get_db
 from app.core.deps import get_current_user, require_system_admin
+from app.models.ai_billing import ReconciliationFinding
 from app.models.commerce import CommerceLedger, Order, Payment, Refund
 from app.schemas.commerce import (
     LedgerOut, OrderCreateIn, OrderOut, PaymentCreateIn, PaymentOut,
-    RefundCreateIn, RefundOut, SubscriptionActionIn,
+    ReconciliationFindingOut, ReconciliationRunIn, ReconciliationRunOut,
+    RefundCreateIn, RefundOut,
 )
 from app.services import commerce_service
 from app.services.payment_adapters import payment_mode, supported_providers
@@ -155,6 +157,44 @@ def resume_subscription(request: Request, organization_id: Optional[str] = None,
 @router.get("/admin/reconciliation", summary="资金与订单对账（系统管理员）")
 def reconciliation(db: Session = Depends(get_db), admin=Depends(require_system_admin)):
     return commerce_service.reconciliation_report(db)
+
+
+@router.post("/admin/reconciliation/runs", response_model=ReconciliationRunOut,
+             status_code=201, summary="执行可断点恢复的自动对账（系统管理员）")
+def create_reconciliation_run(payload: ReconciliationRunIn, request: Request,
+                              db: Session = Depends(get_db),
+                              admin=Depends(require_system_admin)):
+    return ReconciliationRunOut.model_validate(commerce_service.run_reconciliation(
+        db, trigger="manual", auto_fix=payload.auto_fix, run_id=payload.run_id,
+        actor_id=admin.id))
+
+
+@router.get("/admin/reconciliation/runs", response_model=list[ReconciliationRunOut],
+            summary="对账任务历史（系统管理员）")
+def list_reconciliation_runs(limit: int = Query(20, ge=1, le=200),
+                             db: Session = Depends(get_db),
+                             admin=Depends(require_system_admin)):
+    from app.models.ai_billing import ReconciliationRun
+    return [ReconciliationRunOut.model_validate(r) for r in db.execute(
+        select(ReconciliationRun).order_by(
+            ReconciliationRun.started_at.desc()).limit(limit)).scalars().all()]
+
+
+@router.get("/admin/reconciliation/runs/{run_id}",
+            summary="对账任务详情与差异队列（系统管理员）")
+def get_reconciliation_run(run_id: str, db: Session = Depends(get_db),
+                           admin=Depends(require_system_admin)):
+    from app.models.ai_billing import ReconciliationRun
+    run = db.get(ReconciliationRun, run_id)
+    if run is None:
+        from app.core.errors import err
+        err(404, "RECONCILIATION_RUN_NOT_FOUND", "对账任务不存在")
+    findings = db.execute(select(ReconciliationFinding).where(
+        ReconciliationFinding.run_id == run_id).order_by(
+        ReconciliationFinding.created_at.asc()).limit(1000)).scalars().all()
+    return {"run": ReconciliationRunOut.model_validate(run).model_dump(),
+            "findings": [ReconciliationFindingOut.model_validate(f).model_dump()
+                         for f in findings]}
 
 
 @router.post("/admin/tasks/run", summary="执行订单/订阅到期任务（系统管理员）")
