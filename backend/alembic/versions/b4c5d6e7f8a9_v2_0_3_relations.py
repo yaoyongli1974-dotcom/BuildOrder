@@ -30,7 +30,7 @@ def upgrade() -> None:
 
     with op.batch_alter_table("documents") as batch:
         batch.add_column(sa.Column("plan_item_id", sa.String(36), nullable=True))
-        batch.create_index("ix_document_plan_item", ["plan_item_id"])
+        batch.create_index("ix_documents_plan_item_id", ["plan_item_id"])
 
     # 历史 copy 关系补语义编码（relation_type 保留不动）
     op.execute("UPDATE document_relations SET relation_code = 'copy' WHERE relation_code = ''")
@@ -38,7 +38,7 @@ def upgrade() -> None:
 
 def downgrade() -> None:
     with op.batch_alter_table("documents") as batch:
-        batch.drop_index("ix_document_plan_item")
+        batch.drop_index("ix_documents_plan_item_id")
         batch.drop_column("plan_item_id")
 
     with op.batch_alter_table("document_relations") as batch:
