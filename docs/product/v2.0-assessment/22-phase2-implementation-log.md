@@ -79,3 +79,15 @@
 - 计划项已具备 `document_id`、`template_code`、`required_qty`、`status`，Phase 3 只需补「生成资料 → 回写 document_id → 状态联动」；
 - `quality_service` 的 `rule_code` 体系可直接承载完整性检查（缺项 = `plan_item.status != approved` 且无 `document_id`）；
 - `document_relations` 的 `relation_code` 扩展留待 Phase 3 闭环 C 一并做。
+
+## 22.7 合入记录
+
+| 项 | 值 |
+|---|---|
+| 分支提交 | `fb20d8dac75b9c22d59c7ed539ec8939a9bd1011` |
+| 分支 CI | Run 46940997839 — 18/18 Job success |
+| 合入方式 | fast-forward `git push origin HEAD:master`（`2f0422d..fb20d8d`） |
+| 合入后 master | `fb20d8dac75b9c22d59c7ed539ec8939a9bd1011` |
+
+> 说明：GitHub 未为本次 master push 生成独立 Actions 运行（推送事件丢失，非代码问题）。已尝试 `workflow_dispatch` 补跑，但当前 PAT 缺 `actions: write` 权限（403）。因此本提交用于触发 master 门禁复跑，确保 master 头与 18 个 Job 的绑定关系可追溯。
+
