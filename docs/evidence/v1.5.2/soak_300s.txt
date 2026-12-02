@@ -1,0 +1,5 @@
+# v1.5.2 300s soak (PostgreSQL 16.16)
+# command: V152_SOAK_SECONDS=300 pytest tests/test_v152_concurrency.py::test_soak_concurrent_saves_no_5xx_and_no_lost_update -q -s
+soak 300s {'attempts': 77440, 'success': 10411, 'conflict': 67029, 'failure': 0}
+1 passed, 1 warning in 302.48s (0:05:02)
+EXIT=0
