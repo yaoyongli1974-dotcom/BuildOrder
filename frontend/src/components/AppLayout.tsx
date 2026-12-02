@@ -12,6 +12,8 @@ import {
   LogoutOutlined,
   MenuFoldOutlined,
   MenuUnfoldOutlined,
+  ProfileOutlined,
+  ScheduleOutlined,
   SettingOutlined,
   ShoppingCartOutlined,
   TagsOutlined,
@@ -41,6 +43,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'standards', icon: <SafetyCertificateOutlined />, label: '标准规范', path: '/standards' },
   { key: 'templates', icon: <BookOutlined />, label: '资料模板', path: '/templates' },
   { key: 'catalogs', icon: <TagsOutlined />, label: '资料目录', path: '/catalogs' },
+  { key: 'tasks', icon: <ScheduleOutlined />, label: '我的任务', path: '/tasks' },
   { key: 'reviews', icon: <AuditOutlined />, label: '审核待办', path: '/reviews' },
   { key: 'organizations', icon: <TeamOutlined />, label: '企业组织', path: '/organizations' },
   { key: 'billing', icon: <CreditCardOutlined />, label: '套餐权益', path: '/billing' },
@@ -56,6 +59,8 @@ export const PROJECT_NAV_ITEMS: NavItem[] = [
   { key: 'quality', icon: <AuditOutlined />, label: '质量检查', path: '/quality' },
   { key: 'batches', icon: <DatabaseOutlined />, label: '批量编制', path: '/batches' },
   { key: 'structure', icon: <AppstoreOutlined />, label: '工程结构', path: '/structure' },
+  { key: 'processes', icon: <ScheduleOutlined />, label: '施工工序', path: '/processes' },
+  { key: 'plan', icon: <ProfileOutlined />, label: '资料计划', path: '/plan' },
   { key: 'migration-jobs', icon: <DatabaseOutlined />, label: '批量迁移', path: '/migration-jobs' },
   { key: 'members', icon: <TeamOutlined />, label: '成员权限', path: '/members' },
   { key: 'audit', icon: <AuditOutlined />, label: '操作审计', path: '/audit' },
@@ -80,6 +85,7 @@ export function AppLayout() {
     if (location.pathname.startsWith('/reviews')) return 'reviews';
     if (location.pathname.startsWith('/organizations')) return 'organizations';
     if (location.pathname.startsWith('/catalogs')) return 'catalogs';
+    if (location.pathname.startsWith('/tasks')) return 'tasks';
     if (location.pathname.startsWith('/billing')) return 'billing';
     if (location.pathname.startsWith('/orders')) return 'orders';
     if (location.pathname.startsWith('/admin/analytics')) return 'analytics';

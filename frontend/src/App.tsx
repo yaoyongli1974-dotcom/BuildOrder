@@ -38,6 +38,9 @@ const CatalogCenterPage = lazy(() => import('./pages/CatalogCenter').then((m) =>
 const BillingPage = lazy(() => import('./pages/Billing').then((m) => ({ default: m.BillingPage })));
 const OrdersPage = lazy(() => import('./pages/Orders').then((m) => ({ default: m.OrdersPage })));
 const AnalyticsPage = lazy(() => import('./pages/Analytics').then((m) => ({ default: m.AnalyticsPage })));
+const ProcessListPage = lazy(() => import('./pages/ProcessList'));
+const PlanCenterPage = lazy(() => import('./pages/PlanCenter'));
+const MyTasksPage = lazy(() => import('./pages/MyTasks'));
 
 export const queryClient = new QueryClient({
   queryCache: new QueryCache({
@@ -112,6 +115,8 @@ export function AppRoutes() {
           <Route path="projects/:id/quality" element={<QualityCenterPage />} />
           <Route path="projects/:id/batches" element={<BatchCenterPage />} />
           <Route path="projects/:id/structure" element={<StructurePage />} />
+          <Route path="projects/:id/processes" element={<ProcessListPage />} />
+          <Route path="projects/:id/plan" element={<PlanCenterPage />} />
           <Route path="projects/:id/categories" element={<CategoryPage />} />
           <Route path="projects/:id/members" element={<MembersPage />} />
           <Route path="projects/:id/audit" element={<AuditPage />} />
@@ -124,6 +129,7 @@ export function AppRoutes() {
           <Route path="documents/:id/attachments" element={<AttachmentPage />} />
           <Route path="documents/:id/migrate" element={<MigrationPage />} />
           <Route path="projects/:id/migration-jobs" element={<MigrationJobsPage />} />
+          <Route path="tasks" element={<MyTasksPage />} />
           <Route path="reviews" element={<ReviewTasksPage />} />
           <Route path="organizations" element={<OrganizationsPage />} />
           <Route path="catalogs" element={<CatalogCenterPage />} />

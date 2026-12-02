@@ -8,6 +8,12 @@ from app.models.structure import StructureNode  # noqa: F401
 from app.models.standard import (  # noqa: F401
     Standard, StandardApplicability, StandardSet, StandardSetMember, StandardVersion,
 )
+from app.models.process import (  # noqa: F401
+    ConstructionProcess, ProcessDependency, ProcessDocumentRule,
+)
+from app.models.plan import (  # noqa: F401
+    DocumentPlan, DocumentPlanItem, PlanChangeLog,
+)
 from app.models.template import Template, TemplateVersion  # noqa: F401
 from app.models.review import TemplateReview, ReviewStep, ReviewComment  # noqa: F401
 from app.models.document import (  # noqa: F401
