@@ -263,6 +263,8 @@ def get_document_detail(db: Session, doc: Document) -> dict:
 
 def save_document(db: Session, user, doc: Document, payload: DocumentSaveIn,
                   request=None) -> tuple[Document, bool]:
+    from app.core import metrics
+    metrics.inc("document_save_attempts_total")
     project = db.get(Project, doc.project_id)
     check_project_writable(project, user)
     # PostgreSQL 行锁：并发保存串行化，避免两个请求同时通过版本检查造成丢失更新。
@@ -274,10 +276,17 @@ def save_document(db: Session, user, doc: Document, payload: DocumentSaveIn,
     if locked is not None:
         doc = locked
     if payload.version != doc.version:
-        # 冲突不静默覆盖：返回服务端最新版本与数据供前端处理
+        # 冲突不静默覆盖：返回服务端最新版本与数据供前端三方合并，
+        # 并标明冲突类型，便于区分正常并发与系统性竞争。
+        metrics.inc("document_save_conflicts_total", {"type": "stale_version"})
         dd = db.execute(select(DocumentData).where(DocumentData.document_id == doc.id)).scalar_one_or_none()
         err(409, "VERSION_CONFLICT", "资料已被其他用户修改，请重新加载后再保存",
-            {"server_version": doc.version, "server_data": dd.data if dd else {},
+            {"conflict_type": "stale_version",
+             "client_version": payload.version,
+             "server_version": doc.version,
+             "server_updated_at": doc.updated_at.isoformat() if doc.updated_at else None,
+             "server_updated_by": doc.updated_by,
+             "server_data": dd.data if dd else {},
              "server_cells": dd.cells if dd else {}})
     ver = db.get(TemplateVersion, doc.template_version_id)
     node = db.get(StructureNode, doc.structure_node_id) if doc.structure_node_id else None
@@ -336,6 +345,7 @@ def save_document(db: Session, user, doc: Document, payload: DocumentSaveIn,
     record_audit(db, request, "document.save", "document", doc.id, doc.project_id,
                  {"version": doc.version, "reason": payload.reason})
     db.commit()
+    metrics.inc("document_save_success_total")
     db.refresh(doc)
     return doc, True
 

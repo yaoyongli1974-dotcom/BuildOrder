@@ -1,4 +1,4 @@
-import { request } from './client';
+import { isCookieMode, readCookie, request } from './client';
 import type { LoginResult, User } from '../types/api';
 
 export const authApi = {
@@ -12,7 +12,7 @@ export const authApi = {
   login: (username: string, password: string) =>
     request<LoginResult>('/auth/login', {
       method: 'POST',
-      body: { username, password },
+      body: { username, password, cookie_session: isCookieMode() },
       anonymous: true,
     }),
 
@@ -22,6 +22,16 @@ export const authApi = {
       body: { refresh_token: refreshToken },
       anonymous: true,
     }),
+
+  /** Cookie 模式刷新：依赖 HttpOnly refresh Cookie + 双提交 CSRF 头。 */
+  refreshCookie: () => {
+    const csrf = readCookie('zhuxu_csrf');
+    return request<LoginResult>('/auth/refresh', {
+      method: 'POST',
+      anonymous: true,
+      headers: csrf ? { 'X-CSRF-Token': csrf } : undefined,
+    });
+  },
 
   logout: () => request<{ message: string }>('/auth/logout', { method: 'POST' }),
 

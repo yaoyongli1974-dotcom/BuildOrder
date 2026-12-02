@@ -35,8 +35,11 @@ def test_auth_and_token_security():
         assert new_tokens["refresh_token"] != tokens["refresh_token"]
         r = c.post(f"{BASE}/auth/refresh", json={"refresh_token": tokens["refresh_token"]})
         assert r.status_code == 401
+        # 重放检测会撤销该用户全部会话：刚轮换出的访问令牌也必须立即失效，
+        # 不能继续用旧 access token 调用登出等受保护接口。
         r = c.post(f"{BASE}/auth/logout", headers=auth(new_tokens["access_token"]))
-        assert r.status_code == 200
+        assert r.status_code == 401
+        assert r.json()["error"]["code"] == "SESSION_REVOKED"
         r = c.post(f"{BASE}/auth/refresh", json={"refresh_token": new_tokens["refresh_token"]})
         assert r.status_code == 401
 

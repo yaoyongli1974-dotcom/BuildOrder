@@ -50,6 +50,17 @@ class Settings(BaseSettings):
     # 刷新令牌被重放时是否撤销该用户全部会话（默认开启）
     REVOKE_SESSIONS_ON_REFRESH_REUSE: bool = True
 
+    # v1.5.2 浏览器会话：登录/刷新时同时下发 HttpOnly Cookie，前端可不再持久化令牌。
+    # Bearer 头始终保留，API 客户端兼容性不受影响。
+    AUTH_COOKIE_ENABLED: bool = True
+    AUTH_COOKIE_SECURE: bool = False  # 生产环境自动强制为 True
+    AUTH_COOKIE_SAMESITE: str = "lax"  # lax | strict | none
+    AUTH_COOKIE_DOMAIN: str = ""
+    AUTH_ACCESS_COOKIE: str = "zhuxu_access"
+    AUTH_REFRESH_COOKIE: str = "zhuxu_refresh"
+    AUTH_CSRF_COOKIE: str = "zhuxu_csrf"
+    AUTH_CSRF_HEADER: str = "X-CSRF-Token"
+
 
 @lru_cache()
 def get_settings() -> Settings:
@@ -72,6 +83,12 @@ def get_settings() -> Settings:
                 "生产环境 BOOTSTRAP_ADMIN_TOKEN 必须是至少 24 字符的非占位符随机值")
         if token and len(set(token)) < 8:
             raise RuntimeError("生产环境 BOOTSTRAP_ADMIN_TOKEN 熵过低")
+        if s.AUTH_COOKIE_SAMESITE.lower() not in {"lax", "strict", "none"}:
+            raise RuntimeError("AUTH_COOKIE_SAMESITE 仅允许 lax/strict/none")
+        if s.AUTH_COOKIE_SAMESITE.lower() == "none" and not (
+                s.AUTH_COOKIE_SECURE or s.ENVIRONMENT == "production"):
+            raise RuntimeError(
+                "AUTH_COOKIE_SAMESITE=none 时必须显式设置 AUTH_COOKIE_SECURE=true")
         pay_secret = (s.PAYMENT_WEBHOOK_SECRET or "").strip()
         if len(pay_secret) < 32 or any(
             bad in pay_secret.lower() for bad in weak + ("sandbox", "mock", "test")

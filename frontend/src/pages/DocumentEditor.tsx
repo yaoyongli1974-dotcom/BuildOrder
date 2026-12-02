@@ -51,6 +51,7 @@ import type {
   ValidationIssue,
 } from '../types/api';
 import { observeLongTasks, recordPerf } from '../utils/perf';
+import { mergeSnapshots } from '../utils/merge';
 
 const { Text } = Typography;
 
@@ -71,6 +72,11 @@ interface ConflictInfo {
   server_version: number;
   server_data?: Record<string, unknown>;
   server_cells?: Record<string, CellValue>;
+  conflict_type?: string;
+  server_updated_at?: string | null;
+  server_updated_by?: string | null;
+  conflicts?: string[];
+  merged?: { data: Record<string, unknown>; cells: Record<string, unknown> };
 }
 
 const draftKey = (id: string) => `zhuxu.draft.${id}`;
@@ -233,6 +239,8 @@ export function DocumentEditorPage() {
   const [dirty, setDirty] = useState(false);
   const [saveError, setSaveError] = useState('');
   const [conflict, setConflict] = useState<ConflictInfo | null>(null);
+  /** 本地编辑所基于的服务端快照，用于 409 三方合并；不可用时不自动合并。 */
+  const baseSnapshotRef = useRef<Snapshot | null>(null);
   const [issues, setIssues] = useState<ValidationIssue[]>([]);
   const [anchor, setAnchor] = useState<string>();
   const [focus, setFocus] = useState<string>();
@@ -524,6 +532,7 @@ export function DocumentEditorPage() {
     if (!detail || initializedRef.current || history) return;
     initializedRef.current = true;
     const server = snapshotOf(detail);
+    baseSnapshotRef.current = server;
     setVersion(detail.document.version);
     const draftRaw = localStorage.getItem(draftKey(id));
     if (draftRaw) {
@@ -624,7 +633,7 @@ export function DocumentEditorPage() {
           cells: snapshot.cells,
           status: options?.status,
           reason: options?.reason,
-          change_summary: '在线编辑器保存',
+          change_summary: options?.force ? '冲突后显式覆盖保存' : '在线编辑器保存',
         });
         const saveEnded = typeof performance !== 'undefined' ? performance.now() : Date.now();
         recordPerf('document.save', {
@@ -640,12 +649,76 @@ export function DocumentEditorPage() {
         queryClient.invalidateQueries({ queryKey: ['documents'] });
         const fresh = await documentsApi.get(id);
         queryClient.setQueryData<DocumentDetail>(['document', id], fresh);
+        baseSnapshotRef.current = snapshotOf(fresh);
       } catch (error) {
         const saveEnded = typeof performance !== 'undefined' ? performance.now() : Date.now();
         recordPerf('document.save', { status: 'error' }, saveEnded - saveStarted);
         if (error instanceof ApiException && error.status === 409) {
           const details = (error.details || {}) as ConflictInfo;
-          setConflict({ ...details, server_version: details.server_version || version });
+          const serverVersion = details.server_version || version;
+          const serverSnapshot: Snapshot = {
+            data: { ...(details.server_data || {}) },
+            cells: normalizeCells(details.server_cells),
+          };
+          const base = baseSnapshotRef.current;
+          // 有限重试：仅当双方修改字段不重叠时自动三方合并一次；
+          // 冲突字段绝不静默覆盖，必须由用户选择。
+          if (base && !options?.force) {
+            const merge = mergeSnapshots(base, snapshot, serverSnapshot);
+            if (merge.conflicts.length === 0) {
+              try {
+                const retried = await documentsApi.save(id, {
+                  version: serverVersion,
+                  data: merge.merged.data,
+                  cells: merge.merged.cells,
+                  status: options?.status,
+                  reason: options?.reason || '冲突自动合并',
+                  change_summary: '三方合并保存（仅非冲突字段）',
+                });
+                const mergedSnapshot: Snapshot = {
+                  data: merge.merged.data,
+                  cells: normalizeCells(merge.merged.cells as Record<string, CellValue>),
+                };
+                setHistory({ past: [], present: mergedSnapshot, future: [] });
+                setVersion(retried.document.version);
+                setDirty(false);
+                localStorage.removeItem(draftKey(id));
+                setSaveStatus('saved');
+                setConflict(null);
+                message.success('已合并他人修改并保存');
+                queryClient.invalidateQueries({ queryKey: ['documents'] });
+                const fresh = await documentsApi.get(id);
+                queryClient.setQueryData<DocumentDetail>(['document', id], fresh);
+                baseSnapshotRef.current = snapshotOf(fresh);
+                return;
+              } catch (retryError) {
+                if (!(retryError instanceof ApiException && retryError.status === 409)) {
+                  setSaveError(getErrorMessage(retryError));
+                  setSaveStatus('error');
+                  message.error(getErrorMessage(retryError));
+                  return;
+                }
+                const retryDetails = (retryError.details || {}) as ConflictInfo;
+                setConflict({
+                  ...retryDetails,
+                  server_version: retryDetails.server_version || serverVersion,
+                  conflicts: merge.conflicts,
+                  merged: merge.merged,
+                });
+                setSaveStatus('conflict');
+                message.error('自动合并后再次冲突，请手动处理');
+                return;
+              }
+            }
+            setConflict({
+              ...details,
+              server_version: serverVersion,
+              conflicts: merge.conflicts,
+              merged: merge.merged,
+            });
+          } else {
+            setConflict({ ...details, server_version: serverVersion });
+          }
           setSaveStatus('conflict');
           message.error('保存冲突：资料已被其他用户修改');
         } else {
@@ -670,6 +743,7 @@ export function DocumentEditorPage() {
     const result = await refetch();
     if (!result.data) return;
     const snapshot = snapshotOf(result.data);
+    baseSnapshotRef.current = snapshot;
     setHistory({ past: [], present: snapshot, future: [] });
     setVersion(result.data.document.version);
     setDirty(false);
@@ -678,6 +752,47 @@ export function DocumentEditorPage() {
     setSaveStatus('saved');
     setIssues([]);
     message.success('已重新加载服务器版本');
+  };
+
+  /** 合并保存：保留服务端已修改字段，只提交本地未冲突修改。 */
+  const saveMergedConflict = async () => {
+    if (!conflict?.merged) return;
+    setSaveStatus('saving');
+    try {
+      const result = await documentsApi.save(id, {
+        version: conflict.server_version,
+        data: conflict.merged.data,
+        cells: conflict.merged.cells,
+        reason: '冲突后合并保存',
+        change_summary: '保留他人修改并合并本地非冲突修改',
+      });
+      const mergedSnapshot: Snapshot = {
+        data: conflict.merged.data,
+        cells: normalizeCells(conflict.merged.cells as Record<string, CellValue>),
+      };
+      setHistory({ past: [], present: mergedSnapshot, future: [] });
+      setVersion(result.document.version);
+      setDirty(false);
+      localStorage.removeItem(draftKey(id));
+      setConflict(null);
+      setSaveStatus('saved');
+      message.success('已合并保存');
+      queryClient.invalidateQueries({ queryKey: ['documents'] });
+      const fresh = await documentsApi.get(id);
+      queryClient.setQueryData<DocumentDetail>(['document', id], fresh);
+      baseSnapshotRef.current = snapshotOf(fresh);
+    } catch (error) {
+      if (error instanceof ApiException && error.status === 409) {
+        const details = (error.details || {}) as ConflictInfo;
+        setConflict({ ...details, server_version: details.server_version || conflict.server_version });
+        setSaveStatus('conflict');
+        message.error('服务器版本再次变化，请重新处理冲突');
+      } else {
+        setSaveError(getErrorMessage(error));
+        setSaveStatus('error');
+        message.error(getErrorMessage(error));
+      }
+    }
   };
 
   // 快捷键：Ctrl+S 保存，Ctrl+Z / Ctrl+Shift+Z 撤销重做
@@ -1256,13 +1371,26 @@ export function DocumentEditorPage() {
         onCancel={() => setConflict(null)}
         footer={[
           <Button key="reload" icon={<ReloadOutlined />} onClick={() => void reloadFromServer()}>重新加载服务器版本</Button>,
+          ...(conflict?.merged ? [
+            <Button key="merge" type="primary" onClick={() => void saveMergedConflict()}>
+              合并保存（保留他人修改）
+            </Button>,
+          ] : []),
           <Button
             key="overwrite"
-            type="primary"
             danger
-            onClick={() => { setConflict(null); void doSave({ force: true, reason: '冲突后保留本地修改' }); }}
+            onClick={() => {
+              Modal.confirm({
+                title: '确认强制覆盖？',
+                content: '这会用本地内容覆盖服务器最新版本，其他用户的修改将丢失。仅在确认对方修改不需要保留时使用。',
+                okText: '确认覆盖',
+                okButtonProps: { danger: true },
+                cancelText: '取消',
+                onOk: () => { setConflict(null); void doSave({ force: true, reason: '冲突后显式强制覆盖' }); },
+              });
+            }}
           >
-            保留我的修改并覆盖
+            强制覆盖服务器版本
           </Button>,
         ]}
         width={640}
@@ -1271,8 +1399,17 @@ export function DocumentEditorPage() {
           type="error"
           showIcon
           message={`服务器当前版本为 V${conflict?.server_version || '?'}，本地基于 V${version} 修改`}
-          description="为避免互相覆盖，请选择重新加载服务器版本（将丢失本地未保存修改），或使用服务器版本号覆盖保存（将覆盖其他用户的修改）。"
+          description="系统只会自动合并双方未同时修改的字段。存在冲突字段时必须选择：重新加载服务器版本、合并保存（保留他人修改），或显式强制覆盖。"
         />
+        {conflict?.conflicts && conflict.conflicts.length > 0 && (
+          <Alert
+            style={{ marginTop: 12 }}
+            type="warning"
+            showIcon
+            message={`检测到 ${conflict.conflicts.length} 个冲突字段`}
+            description={conflict.conflicts.slice(0, 20).join('、')}
+          />
+        )}
         {conflict?.server_data && (
           <div style={{ marginTop: 12 }}>
             <Text type="secondary">服务器数据摘要：</Text>

@@ -9,7 +9,8 @@ from app.core.config import settings
 from app.core.database import get_db
 from app.core.errors import err
 from app.core.security import decode_token
-from app.models.user import User
+from app.core.session_cookies import UNSAFE_METHODS, verify_csrf
+from app.models.user import RefreshToken, User
 
 oauth2_scheme = OAuth2PasswordBearer(
     tokenUrl=f"{settings.API_PREFIX}/auth/login", auto_error=False
@@ -21,13 +22,29 @@ def get_current_user(
     token: Optional[str] = Depends(oauth2_scheme),
     db: Session = Depends(get_db),
 ) -> User:
+    source = "bearer"
+    if not token and settings.AUTH_COOKIE_ENABLED:
+        # v1.5.2：浏览器会话可直接使用 HttpOnly Cookie；不改变 Bearer 认证路径。
+        token = request.cookies.get(settings.AUTH_ACCESS_COOKIE)
+        source = "cookie"
     if not token:
         err(401, "UNAUTHORIZED", "需要登录认证")
+    if source == "cookie" and request.method.upper() in UNSAFE_METHODS:
+        verify_csrf(request)
     try:
         payload = decode_token(token, "access")
         user_id = payload.get("sub")
     except JWTError:
         err(401, "INVALID_TOKEN", "认证令牌无效或已过期")
+    sid = payload.get("sid")
+    if sid:
+        # 访问令牌绑定登录会话：登出/刷新轮换/重放撤销后立即失效。
+        session = db.get(RefreshToken, sid)
+        from datetime import datetime, timezone
+        now = datetime.now(timezone.utc).replace(tzinfo=None)
+        if (session is None or session.revoked_at is not None
+                or session.expires_at < now or session.user_id != user_id):
+            err(401, "SESSION_REVOKED", "登录会话已失效，请重新登录")
     user = db.get(User, user_id)
     if not user or not user.is_active:
         err(401, "USER_INACTIVE", "用户不存在或已停用")

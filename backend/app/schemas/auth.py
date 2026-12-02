@@ -16,10 +16,12 @@ class RegisterIn(BaseModel):
 class LoginIn(BaseModel):
     username: str = Field(min_length=2, max_length=100)
     password: str = Field(min_length=1, max_length=128)
+    # 浏览器前端使用 HttpOnly Cookie 会话：响应不返回令牌明文。
+    cookie_session: bool = False
 
 
 class RefreshIn(BaseModel):
-    refresh_token: str
+    refresh_token: str = ""
 
 
 class TokenOut(BaseModel):

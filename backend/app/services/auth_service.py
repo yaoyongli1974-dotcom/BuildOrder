@@ -76,8 +76,9 @@ def authenticate(db: Session, data: LoginIn, request: Request | None = None) -> 
 
 
 def issue_tokens(db: Session, user: User) -> TokenOut:
-    access = create_access_token(user.id)
     refresh, jti = create_refresh_token(user.id)
+    # 访问令牌绑定会话 jti：服务端撤销刷新令牌后，访问令牌立即失效。
+    access = create_access_token(user.id, session_id=jti)
     db.add(RefreshToken(
         jti=jti, user_id=user.id, token_hash=_token_hash(refresh),
         expires_at=datetime.now(timezone.utc).replace(tzinfo=None) + timedelta(days=7),

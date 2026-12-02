@@ -293,6 +293,36 @@ def reconcile_attachments(manifest: dict[str, str], paths: dict[str, Path], db_u
     }
 
 
+def check_replica(source: Path, replica: Path) -> dict:
+    """校验异地副本：清单一致 + 每个备份文件 size/SHA-256 一致。"""
+    if not replica.is_dir():
+        return {"status": FAIL, "detail": f"异地副本不存在：{replica}"}
+    src_manifest, src_error = parse_manifest(source / "manifest.txt")
+    dst_manifest, dst_error = parse_manifest(replica / "manifest.txt")
+    if src_error or dst_error:
+        return {"status": FAIL, "detail": src_error or dst_error}
+    if src_manifest != dst_manifest:
+        return {"status": FAIL, "detail": "异地副本 manifest.txt 内容不一致"}
+    problems: list[str] = []
+    checked = 0
+    for prefix in FILE_PREFIXES:
+        name = src_manifest.get(f"{prefix}_file")
+        if not name:
+            continue
+        checked += 1
+        a, b = source / name, replica / name
+        if not b.is_file():
+            problems.append(f"异地副本缺少文件：{name}")
+            continue
+        if a.stat().st_size != b.stat().st_size:
+            problems.append(f"异地副本文件大小不一致：{name}")
+            continue
+        if _digest(a) != _digest(b):
+            problems.append(f"异地副本文件 SHA-256 不一致：{name}")
+    return {"status": FAIL if problems else PASS, "replica": str(replica),
+            "files_checked": checked, "errors": _samples(problems)}
+
+
 def main() -> int:
     parser = argparse.ArgumentParser(description="校验筑序备份完整性与对象一致性")
     parser.add_argument("backup_dir", help="备份目录（含 manifest.txt）")
@@ -300,6 +330,8 @@ def main() -> int:
                         help="对账用 DATABASE_URL；缺省读环境变量")
     parser.add_argument("--check-attachments", action="store_true",
                         help="对账对象清单与 document_attachments 元数据")
+    parser.add_argument("--replica", default="",
+                        help="异地副本目录；校验清单与逐文件 SHA-256")
     args = parser.parse_args()
 
     root = Path(args.backup_dir).resolve()
@@ -341,6 +373,9 @@ def main() -> int:
         else:
             report["checks"]["attachment_reconciliation"] = {
                 "status": SKIP, "detail": "未指定 --check-attachments"}
+
+        if args.replica:
+            report["checks"]["offsite_replica"] = check_replica(root, Path(args.replica).resolve())
 
     statuses = [c["status"] for c in report["checks"].values()]
     if FAIL in statuses:

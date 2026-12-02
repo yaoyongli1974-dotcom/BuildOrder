@@ -3,7 +3,9 @@ import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider, QueryCache, MutationCache } from '@tanstack/react-query';
 import { App as AntdApp, ConfigProvider, message, Spin, theme } from 'antd';
 import zhCN from 'antd/locale/zh_CN';
+import { authApi } from './api/auth';
 import { ApiException } from './api/client';
+import { useAuthStore } from './store/auth';
 import { ProtectedRoute } from './components/ProtectedRoute';
 import { AppLayout } from './components/AppLayout';
 import { DEFAULT_PREFERENCES, preferences } from './api/misc';
@@ -57,6 +59,39 @@ export const queryClient = new QueryClient({
 /** 可测试的路由树（不绑定 BrowserRouter） */
 function RouteFallback() {
   return <div style={{ display: 'grid', placeItems: 'center', minHeight: 240 }}><Spin size="large" /></div>;
+}
+
+/**
+ * 启动会话探测：Cookie 模式下先通过 HttpOnly Cookie 恢复会话，
+ * 避免把长期令牌写入 localStorage；探测完成前不渲染受保护路由。
+ */
+function SessionGate({ children }: { children: React.ReactNode }) {
+  const [ready, setReady] = useState(false);
+  const setUser = useAuthStore((s) => s.setUser);
+  const setAuthReady = useAuthStore((s) => s.setAuthReady);
+  const clearAuth = useAuthStore((s) => s.clearAuth);
+
+  useEffect(() => {
+    let cancelled = false;
+    void (async () => {
+      try {
+        const user = await authApi.me();
+        if (!cancelled) setUser(user);
+      } catch (error) {
+        // 网络错误不应把已持久化的用户信息当作有效会话；统一清理，交由登录页处理。
+        if (!cancelled && error instanceof ApiException && error.status === 401) clearAuth();
+      } finally {
+        if (!cancelled) {
+          setAuthReady(true);
+          setReady(true);
+        }
+      }
+    })();
+    return () => { cancelled = true; };
+  }, [clearAuth, setAuthReady, setUser]);
+
+  if (!ready) return <RouteFallback />;
+  return <>{children}</>;
 }
 
 export function AppRoutes() {
@@ -140,7 +175,9 @@ export default function App() {
       >
         <AntdApp>
           <BrowserRouter>
-            <AppRoutes />
+            <SessionGate>
+              <AppRoutes />
+            </SessionGate>
           </BrowserRouter>
         </AntdApp>
       </ConfigProvider>

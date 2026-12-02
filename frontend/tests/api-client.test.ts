@@ -17,6 +17,7 @@ function jsonResponse(body: unknown, status = 200, headers: Record<string, strin
 
 afterEach(() => {
   useAuthStore.getState().clearAuth();
+  document.cookie = 'zhuxu_csrf=; expires=Thu, 01 Jan 1970 00:00:00 GMT; path=/';
   vi.stubGlobal('fetch', originalFetch);
 });
 
@@ -88,6 +89,38 @@ describe('API 客户端', () => {
       code: 'NETWORK_ERROR',
       message: '无法连接服务器，请检查网络后重试',
     });
+  });
+
+  it('Cookie 模式写请求携带双提交 CSRF 令牌与 credentials', async () => {
+    document.cookie = 'zhuxu_csrf=csrf-abc; path=/';
+    const fetchMock = vi.fn().mockResolvedValue(jsonResponse({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await request('/projects', { method: 'POST', body: { name: 'P' } });
+
+    const [, init] = fetchMock.mock.calls[0];
+    expect(init.credentials).toBe('include');
+    expect(new Headers(init.headers).get('X-CSRF-Token')).toBe('csrf-abc');
+  });
+
+  it('Cookie 会话 access 过期时用 HttpOnly refresh Cookie 刷新并重试一次', async () => {
+    document.cookie = 'zhuxu_csrf=csrf-abc; path=/';
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse({ error: { code: 'INVALID_TOKEN', message: '过期' } }, 401))
+      .mockResolvedValueOnce(jsonResponse({ access_token: '', refresh_token: '', expires_in: 1800 }))
+      .mockResolvedValueOnce(jsonResponse({ ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const result = await request<{ ok: boolean }>('/projects');
+
+    expect(result).toEqual({ ok: true });
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    const [refreshUrl, refreshInit] = fetchMock.mock.calls[1];
+    expect(String(refreshUrl)).toContain('/auth/refresh');
+    expect(refreshInit.credentials).toBe('include');
+    expect(refreshInit.body).toBeUndefined();
+    expect(new Headers(refreshInit.headers).get('X-CSRF-Token')).toBe('csrf-abc');
   });
 
   it('无 error 包装时仍生成稳定错误码', () => {

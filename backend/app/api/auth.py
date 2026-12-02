@@ -1,8 +1,12 @@
-from fastapi import APIRouter, Depends, Header, Request
+from fastapi import APIRouter, Depends, Header, Request, Response
 from sqlalchemy.orm import Session
 
+from app.core.config import settings
 from app.core.database import get_db
 from app.core.deps import get_current_user
+from app.core.session_cookies import (
+    clear_auth_cookies, set_auth_cookies, verify_csrf, verify_origin,
+)
 from app.schemas.auth import LoginIn, RefreshIn, RegisterIn, TokenOut, UserOut
 from app.schemas.common import MessageOut
 from app.services import auth_service
@@ -16,21 +20,45 @@ def register(payload: RegisterIn, request: Request, db: Session = Depends(get_db
     return auth_service.register(db, payload, request, bootstrap_token)
 
 
-@router.post("/login", response_model=TokenOut, summary="登录获取令牌")
-def login(payload: LoginIn, request: Request, db: Session = Depends(get_db)):
+@router.post("/login", response_model=TokenOut, summary="登录获取令牌或建立 Cookie 会话")
+def login(payload: LoginIn, request: Request, response: Response,
+          db: Session = Depends(get_db)):
     user = auth_service.authenticate(db, payload, request)
-    return auth_service.issue_tokens(db, user)
+    tokens = auth_service.issue_tokens(db, user)
+    if payload.cookie_session and settings.AUTH_COOKIE_ENABLED:
+        verify_origin(request)
+        set_auth_cookies(response, tokens.access_token, tokens.refresh_token)
+        # 不回传任何令牌明文：XSS 即使读取登录响应也无法窃取长期凭据。
+        return TokenOut(access_token="", refresh_token="", expires_in=tokens.expires_in)
+    return tokens
 
 
 @router.post("/refresh", response_model=TokenOut, summary="刷新令牌（轮换）")
-def refresh(payload: RefreshIn, db: Session = Depends(get_db)):
-    return auth_service.refresh_tokens(db, payload.refresh_token)
+def refresh(request: Request, response: Response,
+            payload: RefreshIn | None = None, db: Session = Depends(get_db)):
+    body_token = (payload.refresh_token or "") if payload else ""
+    cookie_token = (request.cookies.get(settings.AUTH_REFRESH_COOKIE, "")
+                    if settings.AUTH_COOKIE_ENABLED else "")
+    token = body_token or cookie_token
+    if not token:
+        from app.core.errors import err
+        err(401, "INVALID_REFRESH_TOKEN", "缺少刷新令牌")
+    via_cookie = not body_token
+    if via_cookie:
+        # 自动携带的 Cookie 必须通过 CSRF 双提交校验；请求体令牌不受 CSRF 影响。
+        verify_csrf(request)
+    tokens = auth_service.refresh_tokens(db, token)
+    if via_cookie:
+        set_auth_cookies(response, tokens.access_token, tokens.refresh_token)
+        return TokenOut(access_token="", refresh_token="", expires_in=tokens.expires_in)
+    return tokens
 
 
 @router.post("/logout", response_model=MessageOut, summary="退出并撤销刷新令牌")
-def logout(request: Request, db: Session = Depends(get_db),
+def logout(request: Request, response: Response, db: Session = Depends(get_db),
            user=Depends(get_current_user)):
     auth_service.logout(db, user)
+    clear_auth_cookies(response)
     from app.core.audit import record_audit
     record_audit(db, request, "auth.logout", "user", user.id, commit=True)
     return MessageOut(message="已退出登录")

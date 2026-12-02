@@ -10,20 +10,27 @@ test('登录页在目标浏览器可渲染', async ({ page }) => {
 
 test('订单页表格与状态在目标浏览器可渲染', async ({ page }) => {
   await page.addInitScript(() => {
-    localStorage.setItem('zhuxu.auth.v1', JSON.stringify({
+    // v1.5.2 起令牌不再持久化；仅缓存 user 展示信息，会话由 HttpOnly Cookie 恢复。
+    localStorage.setItem('zhuxu.auth.v2', JSON.stringify({
       state: {
         user: {
           id: 'e2e-user', email: 'e2e@example.com', username: 'e2e',
           full_name: '端到端用户', role: 'user', is_active: true,
         },
-        accessToken: 'e2e-token', refreshToken: 'e2e-refresh',
-        expiresAt: Date.now() + 3_600_000,
       },
       version: 0,
     }));
   });
   await page.route('**/api/v1/**', async (route) => {
     const path = new URL(route.request().url()).pathname;
+    if (path.endsWith('/auth/me')) {
+      return route.fulfill({
+        json: {
+          id: 'e2e-user', email: 'e2e@example.com', username: 'e2e',
+          full_name: '端到端用户', role: 'user', is_active: true,
+        },
+      });
+    }
     if (path.endsWith('/billing/plans')) {
       return route.fulfill({
         json: [{

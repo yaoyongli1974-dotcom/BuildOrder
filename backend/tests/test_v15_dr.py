@@ -45,7 +45,8 @@ def _sandbox(tmp_path: Path) -> Path:
 
 
 def _env(root: Path, *, retention: str = "14", recipient: str = "",
-         storage: str = "local", db_url: str | None = None) -> dict[str, str]:
+         storage: str = "local", db_url: str | None = None,
+         offsite: str = "", offsite_required: str = "false") -> dict[str, str]:
     env = os.environ.copy()
     env.update({
         "DATABASE_URL": db_url or "sqlite:///./dr.db",
@@ -56,6 +57,8 @@ def _env(root: Path, *, retention: str = "14", recipient: str = "",
         "GPG_RECIPIENT": recipient,
         "STORAGE_BACKEND": storage,
         "MIN_FREE_BYTES": "1048576",
+        "BACKUP_OFFSITE_DIR": offsite,
+        "BACKUP_OFFSITE_REQUIRED": offsite_required,
     })
     return env
 
@@ -251,6 +254,46 @@ def test_backup_s3_export_fails_closed_without_backend(tmp_path):
     result = _run(["bash", "scripts/backup_s3.sh", str(out), str(root / ".env")], root, env)
     assert result.returncode != 0
     assert not (out / "objects_manifest.json").exists()
+
+
+def test_offsite_replica_created_and_missing_detected(tmp_path):
+    """异地副本必须真实复制并逐文件校验；副本缺失/损坏必须 FAIL。"""
+    root = _sandbox(tmp_path)
+    offsite = root / "offsite"
+    env = _env(root, offsite=str(offsite))
+    result = _run(["bash", "scripts/backup.sh"], root, env)
+    assert result.returncode == 0, result.stderr
+    backup = _backups(root)[0]
+    replica = offsite / backup.name
+    assert replica.is_dir()
+    status = json.loads((root / "backups" / "backup_status.json").read_text(encoding="utf-8"))
+    assert status["offsite_status"] == "replicated"
+
+    verified = _verify(backup, root, env, "--replica", str(replica))
+    assert verified.returncode == 0, verified.stdout
+    report = json.loads(verified.stdout)
+    assert report["checks"]["offsite_replica"]["status"] == "PASS"
+
+    # 副本缺失：必须被检出并阻止整体 PASS
+    shutil.rmtree(replica)
+    missing = _verify(backup, root, env, "--replica", str(replica))
+    assert missing.returncode != 0
+    missing_report = json.loads(missing.stdout)
+    assert missing_report["checks"]["offsite_replica"]["status"] == "FAIL"
+    assert missing_report["overall"] == "FAIL"
+
+
+def test_offsite_failure_marks_backup_failed_when_required(tmp_path):
+    """配置了强制异地副本但目标不可用时，备份必须 fail-closed。"""
+    root = _sandbox(tmp_path)
+    blocker = root / "offsite-is-a-file"
+    blocker.write_text("not a directory", encoding="utf-8")
+    env = _env(root, offsite=str(blocker), offsite_required="true")
+    result = _run(["bash", "scripts/backup.sh"], root, env)
+    assert result.returncode != 0
+    status = json.loads((root / "backups" / "backup_status.json").read_text(encoding="utf-8"))
+    assert status["status"] == "failed"
+    assert "异地副本" in status["last_error"]
 
 
 def test_alert_service_backup_rules(monkeypatch, tmp_path):

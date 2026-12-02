@@ -138,6 +138,23 @@ def patch_document(document_id: str, payload: dict, request: Request,
     from app.services.permission import check_project_writable
     doc, project = get_document_access(db, user, document_id, "editor")
     check_project_writable(project, user)
+    # 可选乐观锁：状态/属性更新传入当前 version 时，过期请求返回 409 而不是静默覆盖。
+    expected = payload.get("version")
+    if expected is not None:
+        try:
+            expected_version = int(expected)
+        except (TypeError, ValueError):
+            err(422, "INVALID_VERSION", "version 必须为整数")
+        if expected_version != doc.version:
+            from app.core import metrics
+            metrics.inc("document_patch_conflicts_total")
+            err(409, "VERSION_CONFLICT", "资料已被其他操作修改，请刷新后重试", {
+                "conflict_type": "stale_version",
+                "client_version": expected_version,
+                "server_version": doc.version,
+                "server_updated_at": doc.updated_at.isoformat() if doc.updated_at else None,
+                "document": {"title": doc.title, "code": doc.code, "status": doc.status},
+            })
     allowed = {"title", "code", "status"}
     for k, v in payload.items():
         if k in allowed:

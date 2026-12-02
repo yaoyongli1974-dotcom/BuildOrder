@@ -33,8 +33,12 @@ def _create_token(subject: str, token_type: Literal["access", "refresh"], expire
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.ALGORITHM)
 
 
-def create_access_token(subject: str) -> str:
-    return _create_token(subject, "access", timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES))
+def create_access_token(subject: str, session_id: str | None = None) -> str:
+    # sid 绑定服务端 refresh_tokens 会话行：登出/撤销后访问令牌立即失效，
+    # 而不是继续有效到 exp。兼容未携带 sid 的旧令牌（自然过期淘汰）。
+    extra = {"sid": session_id} if session_id else None
+    return _create_token(subject, "access",
+                         timedelta(minutes=settings.ACCESS_TOKEN_EXPIRE_MINUTES), extra)
 
 
 def create_refresh_token(subject: str) -> tuple[str, int]:

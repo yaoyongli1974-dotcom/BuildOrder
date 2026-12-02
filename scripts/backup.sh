@@ -25,6 +25,8 @@ DEFAULTS = {
     "BACKUP_STALE_HOURS": "26",
     "GPG_RECIPIENT": "",
     "STORAGE_BACKEND": "local",
+    "BACKUP_OFFSITE_DIR": "",
+    "BACKUP_OFFSITE_REQUIRED": "false",
 }
 values = dict(DEFAULTS)
 path = Path(sys.argv[1])
@@ -332,6 +334,63 @@ PY
 
 mv "$WORK" "$DEST"
 
+# v1.5.2 异地副本：复制到独立目录/NAS/对象存储挂载点，并逐文件校验 SHA-256。
+# 未配置时明确记为 not_configured，不能把“本地备份成功”当成异地副本已建立。
+OFFSITE_META='{"offsite_status":"not_configured"}'
+if [ -n "${BACKUP_OFFSITE_DIR:-}" ]; then
+    OFFSITE_DEST="$BACKUP_OFFSITE_DIR/$(basename "$DEST")"
+    OFFSITE_TMP="$OFFSITE_DEST.partial-$$"
+    rm -rf "$OFFSITE_TMP"
+    if mkdir -p "$BACKUP_OFFSITE_DIR" 2>/dev/null \
+        && cp -a "$DEST" "$OFFSITE_TMP" 2>/dev/null \
+        && mv "$OFFSITE_TMP" "$OFFSITE_DEST" 2>/dev/null \
+        && python3 - "$DEST" "$OFFSITE_DEST" <<'PY'
+import hashlib, sys
+from pathlib import Path
+
+src, dst = Path(sys.argv[1]), Path(sys.argv[2])
+if not (dst / "manifest.txt").is_file():
+    raise SystemExit("异地副本缺少 manifest.txt")
+if hashlib.sha256((src / "manifest.txt").read_bytes()).digest() != \
+        hashlib.sha256((dst / "manifest.txt").read_bytes()).digest():
+    raise SystemExit("异地副本 manifest.txt 不一致")
+for line in (src / "manifest.txt").read_text(encoding="utf-8").splitlines():
+    if "=" not in line or line.startswith("#"):
+        continue
+    key, name = line.split("=", 1)
+    if not key.endswith("_file"):
+        continue
+    a, b = src / name, dst / name
+    if not b.is_file() or a.stat().st_size != b.stat().st_size:
+        raise SystemExit(f"异地副本文件缺失或大小不一致：{name}")
+    if hashlib.sha256(a.read_bytes()).digest() != hashlib.sha256(b.read_bytes()).digest():
+        raise SystemExit(f"异地副本文件 SHA-256 不一致：{name}")
+PY
+    then
+        OFFSITE_META="$(python3 - "$OFFSITE_DEST" <<'PY'
+import json, sys
+print(json.dumps({"offsite_status": "replicated", "offsite_destination": sys.argv[1]},
+                 ensure_ascii=False))
+PY
+)"
+    else
+        rm -rf "$OFFSITE_TMP"
+        OFFSITE_META="$(python3 - "$BACKUP_OFFSITE_DIR" <<'PY'
+import json, sys
+print(json.dumps({"offsite_status": "failed", "offsite_destination": sys.argv[1]},
+                 ensure_ascii=False))
+PY
+)"
+        if [ "${BACKUP_OFFSITE_REQUIRED:-false}" = "true" ]; then
+            backup_write_status failed "异地副本复制或校验失败（BACKUP_OFFSITE_REQUIRED=true）"
+            SKIP_FAIL_STATUS=1
+            echo "错误：异地副本失败且要求强制成功，终止备份" >&2
+            exit 1
+        fi
+        echo "警告：异地副本复制或校验失败（未要求强制成功）" >&2
+    fi
+fi
+
 # 保留策略：按目录名中的创建时间清理超过 BACKUP_RETENTION_DAYS 的备份（永不删除本次备份）。
 STATUS_META="$(python3 - "$BACKUP_ROOT" "$BACKUP_RETENTION_DAYS" "$DEST" <<'PY'
 import json, re, shutil, sys
@@ -377,11 +436,24 @@ print(json.dumps(result, ensure_ascii=False))
 PY
 )"
 
+# 合并异地副本结果到状态文件，供告警与发布证据读取。
+STATUS_META="$(python3 - "${STATUS_META:-}" "$OFFSITE_META" <<'PY'
+import json, sys
+merged = {}
+for raw in sys.argv[1:]:
+    try:
+        merged.update(json.loads(raw))
+    except ValueError:
+        pass
+print(json.dumps(merged, ensure_ascii=False))
+PY
+)"
+
 backup_write_status success
 FINAL_STATUS=success
 
 echo "备份完成：$DEST"
 echo "文件：$(find "$DEST" -maxdepth 1 -type f -printf '%f ' | sort)"
 if [ -n "${STATUS_META:-}" ]; then
-    echo "保留策略：$STATUS_META"
+    echo "保留策略/异地副本：$STATUS_META"
 fi
