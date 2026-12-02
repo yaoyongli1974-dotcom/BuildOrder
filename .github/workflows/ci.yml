@@ -226,6 +226,21 @@ jobs:
           if grep -Eq "^FAILED|[0-9]+ failed" /tmp/dr-pytest.log; then exit 1; fi
       - name: SQLite 备份 → 破坏 → 恢复端到端
         run: bash ../scripts/drill_sqlite_restore.sh
+      - name: PostgreSQL 16 WAL 归档 → PITR 隔离演练
+        run: |
+          set -o pipefail
+          PG_BIN=/usr/lib/postgresql/16/bin
+          if [ ! -x "$PG_BIN/initdb" ]; then
+            sudo apt-get update -qq
+            sudo apt-get install -y -qq postgresql-16 \
+              || sudo apt-get install -y -qq postgresql
+          fi
+          if [ ! -x "$PG_BIN/initdb" ]; then
+            PG_BIN="$(dirname "$(find /usr/lib/postgresql -name initdb -type f | sort -V | tail -1)")"
+          fi
+          test -x "$PG_BIN/initdb"
+          PG_BIN="$PG_BIN" bash ../scripts/drill_pg_pitr.sh 2>&1 \
+            | tee /tmp/pg-pitr.log
       - name: 上传灾备证据
         if: always()
         uses: actions/upload-artifact@v4
@@ -233,7 +248,9 @@ jobs:
           name: dr-tests-${{ github.sha }}
           path: |
             /tmp/dr-pytest.log
+            /tmp/pg-pitr.log
             ${{ github.workspace }}/backups
+            ${{ github.workspace }}/docs/evidence/v1.5.4/pitr_local.json
           if-no-files-found: warn
 
   templates:
@@ -468,6 +485,39 @@ jobs:
           done
           [ "$code" = "200" ]
           python3 scripts/ci_smoke.py verify --base-url http://127.0.0.1:8000 --state /tmp/zhuxu-ci-state.json
+      - name: 模拟主机重启：down（保留卷）→ up → 数据仍可读
+        run: |
+          docker compose -f deployment/docker-compose.yml --env-file .env down
+          docker compose -f deployment/docker-compose.yml --env-file .env up -d
+          for i in $(seq 1 80); do
+            code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8000/health || true)
+            [ "$code" = "200" ] && break
+            sleep 3
+          done
+          [ "$code" = "200" ]
+          for i in $(seq 1 40); do
+            fcode=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:8080/healthz || true)
+            [ "$fcode" = "200" ] && break
+            sleep 2
+          done
+          [ "$fcode" = "200" ]
+          python3 scripts/ci_smoke.py verify --base-url http://127.0.0.1:8000 --state /tmp/zhuxu-ci-state.json
+      - name: 部署配置缺失必须 fail-closed
+        run: |
+          cat > /tmp/zhuxu-bad.env <<'EOF'
+          ENVIRONMENT=production
+          POSTGRES_DB=zhuxu
+          POSTGRES_USER=zhuxu
+          POSTGRES_PASSWORD=ci_strong_password_2026
+          SECRET_KEY=ci_secret_key_0123456789abcdef0123456789abcdef
+          BOOTSTRAP_ADMIN_TOKEN=ci_bootstrap_token_0123456789
+          PAYMENT_WEBHOOK_SECRET=ci_payment_webhook_secret_0123456789abcdef
+          EOF
+          if docker compose -f deployment/docker-compose.yml --env-file /tmp/zhuxu-bad.env config >/tmp/zhuxu-bad-config.log 2>&1; then
+            echo "缺少 CORS_ORIGINS 时 compose 未拒绝启动"
+            exit 1
+          fi
+          grep -q "CORS_ORIGINS" /tmp/zhuxu-bad-config.log
       - name: 失败时输出容器日志
         if: failure()
         run: docker compose -f deployment/docker-compose.yml --env-file .env logs --no-color --tail=300

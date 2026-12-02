@@ -43,6 +43,8 @@ services:
       context: ..
       dockerfile: deployment/Dockerfile
     restart: unless-stopped
+    # 给 uvicorn 留出优雅退出/连接排空时间，避免滚动替换时中断在途请求。
+    stop_grace_period: 40s
     env_file:
       - ../.env
     environment:
@@ -84,6 +86,7 @@ services:
       context: ..
       dockerfile: deployment/frontend/Dockerfile
     restart: unless-stopped
+    stop_grace_period: 40s
     environment:
       VITE_API_BASE_URL: /api/v1
     ports:
