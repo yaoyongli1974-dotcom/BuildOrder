@@ -219,6 +219,12 @@ def check_objects(manifest: dict[str, str], paths: dict[str, Path]) -> dict:
 def _connect(db_url: str):
     if not db_url:
         return None, None, "未提供 DATABASE_URL"
+    # .env 中的 DATABASE_URL 是 SQLAlchemy 形式（postgresql+psycopg://）；
+    # psycopg/psycopg2 只接受原生 DSN，需去掉驱动后缀后再连接。
+    if "://" in db_url:
+        scheme, rest = db_url.split("://", 1)
+        if scheme.startswith(("postgresql+", "postgres+")):
+            db_url = scheme.split("+", 1)[0] + "://" + rest
     if db_url.startswith("sqlite"):
         raw = db_url.split("sqlite:///", 1)[1]
         path = Path(raw)

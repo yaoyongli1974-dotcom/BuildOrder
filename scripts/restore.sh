@@ -11,8 +11,19 @@ HERE="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 ROOT="$(cd "$HERE/.." && pwd)"
 BACKUP_ROOT="$ROOT/backups"
 
+# 生产宿主机优先使用 backend/.venv（psycopg/boto3 与 API 依赖一致）；
+# 仅当虚拟环境不存在时才回退系统 python3。
+PYTHON_BIN="$ROOT/backend/.venv/bin/python"
+if [ ! -x "$PYTHON_BIN" ]; then
+    PYTHON_BIN="$(command -v python3 || true)"
+fi
+if [ -z "$PYTHON_BIN" ]; then
+    echo "错误：找不到 Python 解释器（需要 backend/.venv/bin/python 或 python3）" >&2
+    exit 1
+fi
+
 # 与 backup.sh 保持同一套 .env / 环境变量解析风格。
-eval "$(python3 - "$ROOT/.env" <<'PY'
+eval "$("$PYTHON_BIN" - "$ROOT/.env" <<'PY'
 import os, shlex, sys
 from pathlib import Path
 
@@ -53,9 +64,9 @@ if [ -z "$SOURCE" ] || [ ! -d "$SOURCE" ]; then
 fi
 SOURCE="$(cd "$SOURCE" && pwd)"
 
-eval "$(python3 "$HERE/_env.py" shell)"
-CURRENT_MODE="$(python3 "$HERE/_env.py" db-mode)"
-UPLOAD_DIR_PATH="$(python3 "$HERE/_env.py" upload-dir)"
+eval "$("$PYTHON_BIN" "$HERE/_env.py" shell)"
+CURRENT_MODE="$("$PYTHON_BIN" "$HERE/_env.py" db-mode)"
+UPLOAD_DIR_PATH="$("$PYTHON_BIN" "$HERE/_env.py" upload-dir)"
 
 echo "警告：此操作会用备份覆盖当前数据库与上传目录，正在运行的后端必须先停止，且不可撤销！"
 echo "警告：备份源：$SOURCE"
@@ -64,14 +75,14 @@ echo "警告：当前数据库模式：$CURRENT_MODE（必须与备份模式一�
 # 1) 备份自身完整性校验：manifest SHA-256 + 快照 integrity_check / dump 目录 + 对象归档。
 #    校验脚本统一处理明文与 GPG 加密备份；校验失败立即拒绝恢复。
 echo "正在校验备份完整性……"
-if ! VERIFY_JSON="$(python3 "$HERE/backup_verify.py" "$SOURCE")"; then
+if ! VERIFY_JSON="$("$PYTHON_BIN" "$HERE/backup_verify.py" "$SOURCE")"; then
     echo "错误：备份完整性校验失败，拒绝恢复" >&2
     exit 1
 fi
-printf '%s\n' "$VERIFY_JSON" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("校验结果：", d["overall"], {k: v["status"] for k, v in d["checks"].items()})'
+printf '%s\n' "$VERIFY_JSON" | "$PYTHON_BIN" -c 'import json,sys; d=json.load(sys.stdin); print("校验结果：", d["overall"], {k: v["status"] for k, v in d["checks"].items()})'
 
-DB_FILE_NAME="$(printf '%s\n' "$VERIFY_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["manifest"].get("database_file", ""))')"
-BACKUP_MODE="$(printf '%s\n' "$VERIFY_JSON" | python3 -c 'import json,sys; print(json.load(sys.stdin)["manifest"].get("db_mode", ""))')"
+DB_FILE_NAME="$(printf '%s\n' "$VERIFY_JSON" | "$PYTHON_BIN" -c 'import json,sys; print(json.load(sys.stdin)["manifest"].get("database_file", ""))')"
+BACKUP_MODE="$(printf '%s\n' "$VERIFY_JSON" | "$PYTHON_BIN" -c 'import json,sys; print(json.load(sys.stdin)["manifest"].get("db_mode", ""))')"
 if [ -z "$DB_FILE_NAME" ]; then
     echo "错误：备份清单缺少 database_file，拒绝恢复" >&2
     exit 1
@@ -90,7 +101,7 @@ fi
 # 加密备份先解密到受控临时目录（verify 已核对解密后的明文摘要）。
 PLAIN_DIR="$(mktemp -d "$BACKUP_ROOT/.restore-plain.XXXXXX")"
 trap 'rm -rf "$PLAIN_DIR"' EXIT
-eval "$(python3 - "$SOURCE/manifest.txt" "$SOURCE" "$PLAIN_DIR" <<'PY'
+eval "$("$PYTHON_BIN" - "$SOURCE/manifest.txt" "$SOURCE" "$PLAIN_DIR" <<'PY'
 import shlex, subprocess, sys
 from pathlib import Path
 
@@ -161,7 +172,7 @@ bash "$HERE/backup.sh" pre-restore
 
 # 4) 恢复数据库
 if [ "$CURRENT_MODE" = "sqlite" ]; then
-    DB_PATH="$(python3 "$HERE/_env.py" sqlite-path)"
+    DB_PATH="$("$PYTHON_BIN" "$HERE/_env.py" sqlite-path)"
     DB_DIR="$(dirname "$DB_PATH")"
     mkdir -p "$DB_DIR"
     cp "$DB_SOURCE" "$DB_PATH.restore.tmp"
@@ -174,7 +185,7 @@ else
         echo "错误：PostgreSQL 恢复需要 pg_restore（安装 postgresql-client）" >&2
         exit 1
     fi
-    eval "$(python3 "$HERE/_env.py" pg-shell)"
+    eval "$("$PYTHON_BIN" "$HERE/_env.py" pg-shell)"
     PGPASSWORD="$PGPASSWORD" pg_restore --clean --if-exists --no-owner --no-privileges \
         --exit-on-error --host="$PGHOST" --port="$PGPORT" --username="$PGUSER" \
         --dbname="$PGDATABASE" "$DB_SOURCE"
@@ -183,7 +194,7 @@ fi
 
 # 5) 恢复上传目录（S3 模式下 uploads 归档可能为空，按备份内容决定）
 if [ -n "$UPLOADS_SOURCE" ]; then
-    python3 - "$UPLOAD_DIR_PATH" <<'PY'
+    "$PYTHON_BIN" - "$UPLOAD_DIR_PATH" <<'PY'
 import shutil, sys
 from pathlib import Path
 target = Path(sys.argv[1]).resolve()
@@ -206,7 +217,7 @@ fi
 if [ "$STORAGE_BACKEND_LOWER" = "s3" ]; then
     OBJ_TMP="$(mktemp -d "$BACKUP_ROOT/.restore-s3.XXXXXX")"
     tar -xzf "$S3_SOURCE" -C "$OBJ_TMP"
-    PYTHONPATH="$ROOT/backend${PYTHONPATH:+:$PYTHONPATH}" python3 - \
+    PYTHONPATH="$ROOT/backend${PYTHONPATH:+:$PYTHONPATH}" "$PYTHON_BIN" - \
         "$ROOT/.env" "$OBJ_TMP/objects" "$S3_MANIFEST" <<'PY'
 import hashlib, json, mimetypes, os, sys
 from pathlib import Path
@@ -268,10 +279,10 @@ fi
 # 7) 恢复后一致性对账：对象清单 vs document_attachments；差异非零退出。
 echo "正在做恢复后一致性对账……"
 set +e
-RECON_JSON="$(python3 "$HERE/backup_verify.py" "$SOURCE" --db-url "$DATABASE_URL" --check-attachments 2>&1)"
+RECON_JSON="$("$PYTHON_BIN" "$HERE/backup_verify.py" "$SOURCE" --db-url "$DATABASE_URL" --check-attachments 2>&1)"
 RECON_RC=$?
 set -e
-printf '%s\n' "$RECON_JSON" | python3 -c 'import json,sys; d=json.load(sys.stdin); print("对账结果：", d["checks"]["attachment_reconciliation"])' || true
+printf '%s\n' "$RECON_JSON" | "$PYTHON_BIN" -c 'import json,sys; d=json.load(sys.stdin); print("对账结果：", d["checks"]["attachment_reconciliation"])' || true
 if [ "$RECON_RC" -ne 0 ]; then
     echo "错误：恢复后一致性对账未通过（exit=$RECON_RC），请人工核查" >&2
     exit 1

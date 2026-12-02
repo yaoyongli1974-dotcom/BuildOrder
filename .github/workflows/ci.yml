@@ -50,6 +50,7 @@ jobs:
           --health-interval 5s --health-timeout 5s --health-retries 20
     env:
       DATABASE_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/zhuxu_test
+      PG_DRILL_DATABASE_URL: postgresql+psycopg://postgres:postgres@127.0.0.1:5432/zhuxu_drill
     defaults:
       run:
         working-directory: backend
@@ -62,6 +63,15 @@ jobs:
           cache-dependency-path: backend/requirements.txt
       - name: 安装依赖
         run: pip install -r requirements-dev.txt
+      - name: 创建独立 PostgreSQL 灾备演练库
+        run: |
+          python - <<'PY'
+          import psycopg
+          with psycopg.connect("postgresql://postgres:postgres@127.0.0.1:5432/postgres",
+                               autocommit=True) as conn:
+              conn.execute("DROP DATABASE IF EXISTS zhuxu_drill")
+              conn.execute("CREATE DATABASE zhuxu_drill")
+          PY
       - name: 全新迁移 + 降级/再升级回归
         run: |
           alembic upgrade head
