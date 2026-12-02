@@ -138,6 +138,15 @@ def patch_document(document_id: str, payload: dict, request: Request,
     from app.services.permission import check_project_writable
     doc, project = get_document_access(db, user, document_id, "editor")
     check_project_writable(project, user)
+    # 与 save_document 相同的行锁：可选版本检查 + 更新必须在同一临界区，
+    # 否则两个并发 PATCH 可能同时通过检查并互相覆盖。
+    locked = db.execute(
+        select(Document).where(Document.id == doc.id)
+        .with_for_update()
+        .execution_options(populate_existing=True)
+    ).scalar_one_or_none()
+    if locked is not None:
+        doc = locked
     # 可选乐观锁：状态/属性更新传入当前 version 时，过期请求返回 409 而不是静默覆盖。
     expected = payload.get("version")
     if expected is not None:
