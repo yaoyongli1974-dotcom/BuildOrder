@@ -1,0 +1,2 @@
+$ cd backend && .venv/bin/pip-audit --local
+No known vulnerabilities found

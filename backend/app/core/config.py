@@ -57,6 +57,22 @@ class Settings(BaseSettings):
     # 仅 staging/验收环境在明确知情时可临时设为 true；生产必须保持 false。
     ALLOW_SANDBOX_PAYMENTS: bool = False
 
+    # v1.6.0 外部支付渠道沙箱适配器（不是本地 mock）：
+    # 配置后通过真实 HTTP 调用渠道沙箱，使用带时间戳的 HMAC 验签防重放。
+    # 未配置时渠道不可用，REAL PAYMENT 必须标记 NOT VERIFIED，禁止伪造通过。
+    PAYMENT_EXTERNAL_SANDBOX_ENABLED: bool = False
+    PAYMENT_EXTERNAL_SANDBOX_BASE_URL: str = ""
+    PAYMENT_EXTERNAL_SANDBOX_API_KEY: str = ""
+    PAYMENT_EXTERNAL_SANDBOX_WEBHOOK_SECRET: str = ""
+    PAYMENT_EXTERNAL_SANDBOX_TIMEOUT_SECONDS: int = 15
+    # 回调时间戳允许的时钟偏差；超出即拒绝，防止重放旧通知。
+    PAYMENT_WEBHOOK_TOLERANCE_SECONDS: int = 300
+
+    # 生产默认不暴露 /docs、/redoc、/openapi.json；仅显式开启时暴露。
+    ENABLE_API_DOCS: bool = False
+    # 安全响应头（API 默认 CSP 为 default-src 'none'，由前端 Nginx 单独配置页面 CSP）。
+    SECURITY_HEADERS_ENABLED: bool = True
+
     # v1.5.6 AI 调用可靠性与计费（费用单位：micro-cents，1 分 = 1_000_000 micros）。
     AI_MODEL_MAX_ATTEMPTS: int = 3
     AI_RETRY_BASE_SECONDS: float = 0.5
@@ -89,40 +105,55 @@ class Settings(BaseSettings):
     AUTH_CSRF_HEADER: str = "X-CSRF-Token"
 
 
+def validate_production_settings(s: Settings) -> None:
+    """生产配置 fail-closed 校验；独立函数便于安全回归测试。"""
+    if s.ENVIRONMENT != "production":
+        return
+    weak = ("change_me", "change-me", "changeme", "dev-only", "example",
+            "placeholder", "supersecret", "your-secret")
+    key = (s.SECRET_KEY or "").strip()
+    if len(key) < 32 or any(token in key.lower() for token in weak):
+        raise RuntimeError(
+            "生产环境必须配置至少 32 字符且非占位符的 SECRET_KEY"
+            "（例如 openssl rand -hex 32）")
+    if s.CORS_ORIGINS.strip() == "*":
+        raise RuntimeError("生产环境必须显式配置 CORS_ORIGINS（不允许 *）")
+    token = (s.BOOTSTRAP_ADMIN_TOKEN or "").strip()
+    if token and (len(token) < 24 or any(t in token.lower() for t in weak)):
+        raise RuntimeError(
+            "生产环境 BOOTSTRAP_ADMIN_TOKEN 必须是至少 24 字符的非占位符随机值")
+    if token and len(set(token)) < 8:
+        raise RuntimeError("生产环境 BOOTSTRAP_ADMIN_TOKEN 熵过低")
+    if s.AUTH_COOKIE_SAMESITE.lower() not in {"lax", "strict", "none"}:
+        raise RuntimeError("AUTH_COOKIE_SAMESITE 仅允许 lax/strict/none")
+    if s.AUTH_COOKIE_SAMESITE.lower() == "none" and not (
+            s.AUTH_COOKIE_SECURE or s.ENVIRONMENT == "production"):
+        raise RuntimeError(
+            "AUTH_COOKIE_SAMESITE=none 时必须显式设置 AUTH_COOKIE_SECURE=true")
+    pay_secret = (s.PAYMENT_WEBHOOK_SECRET or "").strip()
+    if len(pay_secret) < 32 or any(
+        bad in pay_secret.lower() for bad in weak + ("sandbox", "mock", "test")
+    ):
+        raise RuntimeError(
+            "生产环境必须配置至少 32 字符、非占位符的 PAYMENT_WEBHOOK_SECRET"
+            "（例如 openssl rand -hex 32）")
+    if not s.SECURITY_HEADERS_ENABLED:
+        raise RuntimeError("生产环境禁止关闭 SECURITY_HEADERS_ENABLED")
+    if s.ENABLE_API_DOCS:
+        raise RuntimeError("生产环境禁止暴露 /docs、/redoc、/openapi.json")
+    # 生产环境绝不允许沙箱/模拟渠道开通权益；staging 才可使用。
+    if s.ALLOW_SANDBOX_PAYMENTS:
+        raise RuntimeError("生产环境禁止启用 ALLOW_SANDBOX_PAYMENTS")
+    if s.PAYMENT_EXTERNAL_SANDBOX_ENABLED:
+        raise RuntimeError("生产环境禁止启用外部支付沙箱渠道")
+
+
 @lru_cache()
 def get_settings() -> Settings:
     s = Settings()
     if s.ALGORITHM not in {"HS256", "HS384", "HS512"}:
         raise RuntimeError("ALGORITHM 仅允许 HS256/HS384/HS512")
-    if s.ENVIRONMENT == "production":
-        weak = ("change_me", "change-me", "changeme", "dev-only", "example",
-                "placeholder", "supersecret", "your-secret")
-        key = (s.SECRET_KEY or "").strip()
-        if len(key) < 32 or any(token in key.lower() for token in weak):
-            raise RuntimeError(
-                "生产环境必须配置至少 32 字符且非占位符的 SECRET_KEY"
-                "（例如 openssl rand -hex 32）")
-        if s.CORS_ORIGINS.strip() == "*":
-            raise RuntimeError("生产环境必须显式配置 CORS_ORIGINS（不允许 *）")
-        token = (s.BOOTSTRAP_ADMIN_TOKEN or "").strip()
-        if token and (len(token) < 24 or any(t in token.lower() for t in weak)):
-            raise RuntimeError(
-                "生产环境 BOOTSTRAP_ADMIN_TOKEN 必须是至少 24 字符的非占位符随机值")
-        if token and len(set(token)) < 8:
-            raise RuntimeError("生产环境 BOOTSTRAP_ADMIN_TOKEN 熵过低")
-        if s.AUTH_COOKIE_SAMESITE.lower() not in {"lax", "strict", "none"}:
-            raise RuntimeError("AUTH_COOKIE_SAMESITE 仅允许 lax/strict/none")
-        if s.AUTH_COOKIE_SAMESITE.lower() == "none" and not (
-                s.AUTH_COOKIE_SECURE or s.ENVIRONMENT == "production"):
-            raise RuntimeError(
-                "AUTH_COOKIE_SAMESITE=none 时必须显式设置 AUTH_COOKIE_SECURE=true")
-        pay_secret = (s.PAYMENT_WEBHOOK_SECRET or "").strip()
-        if len(pay_secret) < 32 or any(
-            bad in pay_secret.lower() for bad in weak + ("sandbox", "mock", "test")
-        ):
-            raise RuntimeError(
-                "生产环境必须配置至少 32 字符、非占位符的 PAYMENT_WEBHOOK_SECRET"
-                "（例如 openssl rand -hex 32）")
+    validate_production_settings(s)
     return s
 
 

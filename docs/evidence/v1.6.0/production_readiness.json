@@ -1,0 +1,88 @@
+{
+  "version": "1.6.0",
+  "generated_at": "2026-12-02T13:31:44.917977+00:00",
+  "current_git_sha": "0a89acb2996eed67b544c9b1cfe1225e6ef34d3f",
+  "manifest_git_sha": "0a89acb2996eed67b544c9b1cfe1225e6ef34d3f",
+  "dirty_worktree": true,
+  "sha_consistent": false,
+  "checks": [
+    {
+      "id": "ci",
+      "status": "NOT_VERIFIED",
+      "reason": "本轮尚无对应提交的 GitHub Actions 运行记录；仅完成本地 YAML/needs 静态校验。",
+      "evidence": "docs/evidence/v1.6.0/ci_local_static_validation.txt"
+    },
+    {
+      "id": "code",
+      "status": "PASS",
+      "reason": "SQLite 全量回归、前端类型检查/Lint/单测/构建通过；191 passed, 12 skipped, 325.86s。",
+      "evidence": "docs/evidence/v1.6.0/backend_sqlite_full.txt"
+    },
+    {
+      "id": "disaster_recovery",
+      "status": "NOT_VERIFIED",
+      "reason": "本地无 PostgreSQL/Docker；真实独立库恢复、RPO/RTO 与损坏备份拒绝需在 CI/生产环境执行。",
+      "evidence": "docs/evidence/v1.6.0/postgres_dr_local_not_verified.json"
+    },
+    {
+      "id": "financial_audit",
+      "status": "PASS",
+      "reason": "独立审计引擎在一致性种子数据上 PASS，并验证支付金额漂移、AI 计费漂移、未关闭对账差异会被发现。样本数据不代表生产账务。",
+      "evidence": "docs/evidence/v1.6.0/financial_audit_sample.json"
+    },
+    {
+      "id": "frontend",
+      "status": "PASS",
+      "reason": "TypeScript、ESLint、Vitest 97 项、Vite 生产构建通过。",
+      "evidence": "docs/evidence/v1.6.0/frontend_build_lint_typecheck.txt"
+    },
+    {
+      "id": "migration",
+      "status": "PASS",
+      "reason": "SQLite 临时库 upgrade head -> downgrade base -> upgrade head -> alembic check 全部通过；v1.6.0 无新增迁移。",
+      "evidence": "docs/evidence/v1.6.0/migration_sqlite.txt"
+    },
+    {
+      "id": "real_ai_billing",
+      "status": "NOT_VERIFIED",
+      "reason": "无真实 AI 供应商 API Key/账单；仅完成适配、验证脚本和 NOT VERIFIED 记录。",
+      "evidence": "docs/evidence/v1.6.0/real_ai_not_verified.json"
+    },
+    {
+      "id": "real_payment",
+      "status": "NOT_VERIFIED",
+      "reason": "外部支付沙箱未配置 API Key/商户授权；不得伪造真实交易通过结论。",
+      "evidence": "docs/evidence/v1.6.0/real_payment_not_verified.json"
+    },
+    {
+      "id": "release_gate",
+      "status": "NOT_VERIFIED",
+      "reason": "Release Gate 仅在 GitHub Actions 运行；本地未取得该提交的门禁 artifact。",
+      "evidence": "docs/evidence/v1.6.0/ci_local_static_validation.txt"
+    },
+    {
+      "id": "security",
+      "status": "NOT_VERIFIED",
+      "reason": "本地 bandit/pip-audit/npm audit 通过，安全回归通过；但 gitleaks、公网扫描、生产配置复核与 GitHub Ruleset 证据缺失。",
+      "evidence": "docs/evidence/v1.6.0/security_hardening_tests.txt"
+    }
+  ],
+  "failed": [],
+  "not_verified": [
+    "ci",
+    "disaster_recovery",
+    "real_ai_billing",
+    "real_payment",
+    "release_gate",
+    "security"
+  ],
+  "blockers": [
+    "外部证据缺失：disaster_recovery",
+    "外部证据缺失：real_ai_billing",
+    "外部证据缺失：real_payment",
+    "工作树存在未提交修改，本地证据不能对应已提交 Git SHA",
+    "未验证/有条件项：ci, disaster_recovery, real_ai_billing, real_payment, release_gate, security"
+  ],
+  "production_ready": false,
+  "verdict": "CONDITIONAL PASS / FAIL"
+}

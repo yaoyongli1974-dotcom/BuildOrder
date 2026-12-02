@@ -1,0 +1,6 @@
+$ python3 -c 'yaml.safe_load(...); verify jobs/needs'
+YAML_OK jobs=19 release_gate_needs=18
+EXPECTED_JOBS_OK
+NEEDS_OK
+exit=0
+note: CI not executed locally; remote run evidence is NOT_VERIFIED until a GitHub Actions run is attached.

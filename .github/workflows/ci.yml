@@ -166,7 +166,8 @@ jobs:
           DATABASE_URL: sqlite:///./ci_commerce.db
         run: |
           set -o pipefail
-          python -m pytest -q -rs tests/test_v15_commerce.py -k "not postgres" 2>&1 | tee /tmp/commerce-pytest.log
+          python -m pytest -q -rs tests/test_v15_commerce.py tests/test_v156_commerce.py \
+            -k "not postgres" 2>&1 | tee /tmp/commerce-pytest.log
           if grep -Eq "^FAILED|[0-9]+ failed" /tmp/commerce-pytest.log; then exit 1; fi
       - name: 上传交易测试证据
         if: always()
@@ -174,6 +175,160 @@ jobs:
         with:
           name: commerce-tests-${{ github.sha }}
           path: /tmp/commerce-pytest.log
+          if-no-files-found: warn
+
+  payment-sandbox:
+    name: v1.6.0 外部支付沙箱契约与重放防护
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements-dev.txt
+      - name: 外部 Sandbox 下单 / 回调验签 / 退款 / 重放 / 乱序
+        env:
+          DATABASE_URL: sqlite:///./ci_payment_sandbox.db
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs tests/test_v160_payment_sandbox.py 2>&1 \
+            | tee /tmp/payment-sandbox-pytest.log
+          if grep -Eq "^FAILED|[0-9]+ failed|^SKIPPED|[0-9]+ skipped" /tmp/payment-sandbox-pytest.log; then
+            echo "::error::支付沙箱关键测试失败或跳过，禁止作为发布证据"
+            exit 1
+          fi
+      - name: 上传支付沙箱证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: payment-sandbox-${{ github.sha }}
+          path: /tmp/payment-sandbox-pytest.log
+          if-no-files-found: warn
+
+  financial-audit:
+    name: v1.6.0 独立账务审计
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements-dev.txt
+      - name: 账务一致性 / 异常不自动掩盖 / 审计导出
+        env:
+          DATABASE_URL: sqlite:///./ci_financial_audit.db
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs tests/test_v160_financial_audit.py 2>&1 \
+            | tee /tmp/financial-audit-pytest.log
+          if grep -Eq "^FAILED|[0-9]+ failed|^SKIPPED|[0-9]+ skipped" /tmp/financial-audit-pytest.log; then
+            echo "::error::账务审计测试失败或跳过，禁止作为发布证据"
+            exit 1
+          fi
+          python ../scripts/financial_audit.py --json /tmp/financial-audit.json \
+            --csv /tmp/financial-audit.csv --fail-on P0 2>&1 | tee /tmp/financial-audit-cli.log
+      - name: 上传账务审计证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: financial-audit-${{ github.sha }}
+          path: |
+            /tmp/financial-audit-pytest.log
+            /tmp/financial-audit.json
+            /tmp/financial-audit.csv
+            /tmp/financial-audit-cli.log
+          if-no-files-found: warn
+
+  security-hardening:
+    name: v1.6.0 生产安全加固回归
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements.txt
+      - run: pip install -r requirements-dev.txt
+      - name: 安全响应头 / 文档暴露 / 生产配置 fail-closed
+        env:
+          DATABASE_URL: sqlite:///./ci_security_hardening.db
+        run: |
+          set -o pipefail
+          python -m pytest -q -rs tests/test_v160_security_hardening.py \
+            tests/test_security.py tests/test_auth_hardening.py 2>&1 \
+            | tee /tmp/security-hardening-pytest.log
+          if grep -Eq "^FAILED|[0-9]+ failed|^SKIPPED|[0-9]+ skipped" /tmp/security-hardening-pytest.log; then
+            echo "::error::安全加固回归失败或跳过，禁止作为发布证据"
+            exit 1
+          fi
+      - name: 上传安全加固证据
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: security-hardening-${{ github.sha }}
+          path: /tmp/security-hardening-pytest.log
+          if-no-files-found: warn
+
+  production-readiness:
+    name: v1.6.0 生产准入证据审计
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+          cache: pip
+          cache-dependency-path: backend/requirements-dev.txt
+      - name: 安装门禁测试依赖
+        run: pip install -r backend/requirements-dev.txt
+      - name: 生产准入门禁回归（缺证据/外部未验证必须阻断）
+        run: |
+          set -o pipefail
+          cd backend
+          python -m pytest tests/test_v160_production_readiness.py -q 2>&1 \
+            | tee /tmp/production-readiness-tests.log
+      - name: 版本元数据一致性（后端/前端/lock/manifest/文档）
+        run: |
+          set -o pipefail
+          python3 scripts/verify_version_consistency.py --json /tmp/version-consistency.json 2>&1 \
+            | tee /tmp/version-consistency.log
+      - name: 校验证据清单；Tag/Release 缺失真实证据必须阻断
+        env:
+          GITHUB_SHA: ${{ github.sha }}
+          GITHUB_REF: ${{ github.ref }}
+          GITHUB_EVENT_NAME: ${{ github.event_name }}
+        run: |
+          set -o pipefail
+          flag=""
+          if [ "${GITHUB_REF#refs/tags/}" != "$GITHUB_REF" ] || [ "$GITHUB_EVENT_NAME" = "release" ]; then
+            flag="--require-production-ready"
+          fi
+          python3 scripts/production_readiness.py $flag 2>&1 \
+            | tee /tmp/production-readiness.log
+      - name: 上传生产准入审计
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: production-readiness-${{ github.sha }}
+          path: |
+            /tmp/production-readiness-tests.log
+            /tmp/production-readiness.log
+            /tmp/version-consistency.log
+            /tmp/version-consistency.json
           if-no-files-found: warn
 
   tenant-ai-tests:
@@ -195,7 +350,8 @@ jobs:
           DATABASE_URL: sqlite:///./ci_tenant_ai.db
         run: |
           set -o pipefail
-          python -m pytest -q -rs tests/test_v15_tenant_security.py tests/test_v15_ai.py 2>&1 | tee /tmp/tenant-ai-pytest.log
+          python -m pytest -q -rs tests/test_v15_tenant_security.py tests/test_v15_ai.py \
+            tests/test_v156_ai_billing.py 2>&1 | tee /tmp/tenant-ai-pytest.log
           if grep -Eq "^FAILED|[0-9]+ failed" /tmp/tenant-ai-pytest.log; then exit 1; fi
       - name: 上传安全测试证据
         if: always()
@@ -403,7 +559,9 @@ jobs:
         uses: actions/upload-artifact@v4
         with:
           name: pg-restore-drill-${{ github.sha }}
-          path: /tmp/pg-restore-drill.log
+          path: |
+            /tmp/pg-restore-drill.log
+            docs/evidence/v1.6.0/pg_restore_drill.json
           if-no-files-found: warn
 
   docker-compose:
@@ -528,7 +686,7 @@ jobs:
   release-gate:
     name: release-gate
     if: always()
-    needs: [backend-sqlite, backend-postgres, migration-sqlite, storage-s3, commerce-tests, tenant-ai-tests, disaster-recovery-tests, templates, frontend, browser-e2e, security, backup-restore-sqlite, backup-restore-postgres, docker-compose]
+    needs: [backend-sqlite, backend-postgres, migration-sqlite, storage-s3, commerce-tests, payment-sandbox, financial-audit, security-hardening, production-readiness, tenant-ai-tests, disaster-recovery-tests, templates, frontend, browser-e2e, security, backup-restore-sqlite, backup-restore-postgres, docker-compose]
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -545,7 +703,7 @@ jobs:
           GATE_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          expected="backend-sqlite backend-postgres migration-sqlite storage-s3 commerce-tests tenant-ai-tests disaster-recovery-tests templates frontend browser-e2e security backup-restore-sqlite backup-restore-postgres docker-compose"
+          expected="backend-sqlite backend-postgres migration-sqlite storage-s3 commerce-tests payment-sandbox financial-audit security-hardening production-readiness tenant-ai-tests disaster-recovery-tests templates frontend browser-e2e security backup-restore-sqlite backup-restore-postgres docker-compose"
           export EXPECTED_JOBS="$expected"
           python3 - <<'PY'
           import json, os, subprocess, sys

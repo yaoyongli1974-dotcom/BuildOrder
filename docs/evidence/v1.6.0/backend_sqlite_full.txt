@@ -1,0 +1,23 @@
+..............................ss........................................ [ 35%]
+................................ssss...............s.................... [ 70%]
+..........sss..............ss..............................              [100%]
+=============================== warnings summary ===============================
+.venv/lib/python3.13/site-packages/fastapi/testclient.py:1
+  /home/yao/project/BuildOrder/backend/.venv/lib/python3.13/site-packages/fastapi/testclient.py:1: StarletteDeprecationWarning: Using `httpx` with `starlette.testclient` is deprecated; install `httpx2` instead.
+    from starlette.testclient import TestClient as TestClient  # noqa
+
+-- Docs: https://docs.pytest.org/en/stable/how-to/capture-warnings.html
+=========================== short test summary info ============================
+SKIPPED [1] tests/test_postgres_concurrency.py:39: 需要真实 PostgreSQL 的 SELECT ... FOR UPDATE 语义
+SKIPPED [1] tests/test_postgres_concurrency.py:97: 需要真实 PostgreSQL 的 SELECT ... FOR UPDATE 语义
+SKIPPED [1] tests/test_v152_concurrency.py:111: 需要真实 PostgreSQL 的 SELECT ... FOR UPDATE 语义
+SKIPPED [1] tests/test_v152_concurrency.py:153: 需要真实 PostgreSQL 的 SELECT ... FOR UPDATE 语义
+SKIPPED [1] tests/test_v152_concurrency.py:182: 需要真实 PostgreSQL 的 SELECT ... FOR UPDATE 语义
+SKIPPED [1] tests/test_v152_concurrency.py:198: 需要真实 PostgreSQL 的 SELECT ... FOR UPDATE 语义
+SKIPPED [1] tests/test_v156_ai_billing.py:320: 需要 PostgreSQL 行锁验证并发预算
+SKIPPED [1] tests/test_v15_commerce.py:316: SQLite 无真实行锁；并发订单幂等在 PostgreSQL CI Job 中验证
+SKIPPED [1] tests/test_v15_commerce.py:337: SQLite 无真实行锁；并发回调幂等在 PostgreSQL CI Job 中验证
+SKIPPED [1] tests/test_v15_commerce.py:363: SQLite 无真实行锁；并发退款在 PostgreSQL CI Job 中验证
+SKIPPED [1] tests/test_v15_dr.py:342: 本机无 pg_dump/pg_restore 与 PG_DRILL_DATABASE_URL；PG 链路必须在真实 PG16 验收环境执行
+SKIPPED [1] tests/test_v15_dr.py:361: 本机无 Docker，docker compose config 冒烟必须在有 Docker 的主机执行
+191 passed, 12 skipped, 1 warning in 325.86s (0:05:25)

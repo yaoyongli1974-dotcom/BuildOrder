@@ -1,0 +1,16 @@
+PRODUCTION_READY=FALSE verdict=CONDITIONAL PASS / FAIL
+  ci: NOT_VERIFIED 本轮尚无对应提交的 GitHub Actions 运行记录；仅完成本地 YAML/needs 静态校验。
+  code: PASS SQLite 全量回归、前端类型检查/Lint/单测/构建通过；191 passed, 12 skipped, 325.86s。
+  disaster_recovery: NOT_VERIFIED 本地无 PostgreSQL/Docker；真实独立库恢复、RPO/RTO 与损坏备份拒绝需在 CI/生产环境执行。
+  financial_audit: PASS 独立审计引擎在一致性种子数据上 PASS，并验证支付金额漂移、AI 计费漂移、未关闭对账差异会被发现。样本数据不代表生产账务。
+  frontend: PASS TypeScript、ESLint、Vitest 97 项、Vite 生产构建通过。
+  migration: PASS SQLite 临时库 upgrade head -> downgrade base -> upgrade head -> alembic check 全部通过；v1.6.0 无新增迁移。
+  real_ai_billing: NOT_VERIFIED 无真实 AI 供应商 API Key/账单；仅完成适配、验证脚本和 NOT VERIFIED 记录。
+  real_payment: NOT_VERIFIED 外部支付沙箱未配置 API Key/商户授权；不得伪造真实交易通过结论。
+  release_gate: NOT_VERIFIED Release Gate 仅在 GitHub Actions 运行；本地未取得该提交的门禁 artifact。
+  security: NOT_VERIFIED 本地 bandit/pip-audit/npm audit 通过，安全回归通过；但 gitleaks、公网扫描、生产配置复核与 GitHub Ruleset 证据缺失。
+  BLOCKER: 外部证据缺失：disaster_recovery
+  BLOCKER: 外部证据缺失：real_ai_billing
+  BLOCKER: 外部证据缺失：real_payment
+  BLOCKER: 工作树存在未提交修改，本地证据不能对应已提交 Git SHA
+  BLOCKER: 未验证/有条件项：ci, disaster_recovery, real_ai_billing, real_payment, release_gate, security

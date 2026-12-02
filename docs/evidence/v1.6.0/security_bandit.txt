@@ -1,0 +1,2 @@
+$ bandit -q -r app -ll
+exit=0

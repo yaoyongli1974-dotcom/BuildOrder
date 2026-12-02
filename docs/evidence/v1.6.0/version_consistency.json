@@ -1,0 +1,10 @@
+{
+  "version": "1.6.0",
+  "backend_api_versions": [
+    "1.6.0"
+  ],
+  "frontend_package_version": "1.6.0",
+  "docs_count": 6,
+  "status": "PASS",
+  "problems": []
+}

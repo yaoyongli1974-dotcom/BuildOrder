@@ -87,6 +87,43 @@ class RateLimitMiddleware(BaseHTTPMiddleware):
         return await call_next(request)
 
 
+class SecurityHeadersMiddleware(BaseHTTPMiddleware):
+    """v1.6.0 生产安全响应头。
+
+    API 默认 CSP 为 `default-src 'none'`；Swagger/ReDoc 单独放宽，避免开发文档不可用。
+    生产环境仅在 HTTPS 前置代理下发送 HSTS，防止本地 HTTP 调试被浏览器缓存强制升级。
+    """
+
+    _DOC_PATHS = {"/docs", "/redoc", "/openapi.json"}
+
+    async def dispatch(self, request: Request, call_next):
+        response = await call_next(request)
+        if not settings.SECURITY_HEADERS_ENABLED:
+            return response
+        response.headers.setdefault("X-Content-Type-Options", "nosniff")
+        response.headers.setdefault("X-Frame-Options", "DENY")
+        response.headers.setdefault("Referrer-Policy", "no-referrer")
+        response.headers.setdefault("Permissions-Policy",
+                                   "geolocation=(), microphone=(), camera=()")
+        response.headers.setdefault("Cross-Origin-Opener-Policy", "same-origin")
+        response.headers.setdefault("Cross-Origin-Resource-Policy", "same-site")
+        response.headers.setdefault("X-Permitted-Cross-Domain-Policies", "none")
+        path = request.url.path
+        if path in self._DOC_PATHS or path.startswith("/docs"):
+            response.headers.setdefault(
+                "Content-Security-Policy",
+                "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; "
+                "script-src 'self' 'unsafe-inline'; frame-ancestors 'none'",
+            )
+        else:
+            response.headers.setdefault(
+                "Content-Security-Policy", "default-src 'none'; frame-ancestors 'none'")
+        if settings.ENVIRONMENT == "production":
+            response.headers.setdefault(
+                "Strict-Transport-Security", "max-age=31536000; includeSubDomains")
+        return response
+
+
 class ObservabilityMiddleware(BaseHTTPMiddleware):
     """HTTP 指标与结构化访问日志；不记录请求体、令牌或敏感查询参数。"""
 
