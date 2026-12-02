@@ -1,0 +1,7 @@
+source: GitHub Actions Run 46877131992, job 143446145759
+job_name: 后端 pytest + Alembic（真实 PostgreSQL 16）
+head_sha: 8b46a4a2240c751d1c6a3255e7d7579609afe479
+command_in_ci: pytest（真实 PG16，禁止跳过关键用例）
+result: 183 passed, 1 warning in 285.47s
+skip_guard: CI 脚本检测到 "skipped" 即失败；本次未出现 skipped
+note: 该 Job 覆盖 AI 计费/预算/故障注入、并发回调/退款、乱序退款、对账与迁移检查。
