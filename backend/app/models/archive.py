@@ -44,6 +44,7 @@ class ArchiveItem(UUIDPkMixin, TimestampMixin, Base):
                          name="uq_archive_item_document_code"),
         Index("ix_archive_item_volume_order", "volume_id", "order_no"),
         Index("ix_archive_item_document", "document_id"),
+        Index("ix_archive_item_catalog", "catalog_item_id"),
     )
 
     volume_id: Mapped[str] = mapped_column(
@@ -58,3 +59,8 @@ class ArchiveItem(UUIDPkMixin, TimestampMixin, Base):
     title_snapshot: Mapped[str] = mapped_column(String(255), default="", nullable=False)
     version_snapshot: Mapped[int] = mapped_column(Integer, default=0, nullable=False)
     note: Mapped[str] = mapped_column(String(500), default="", nullable=False)
+    # 对应归档目录中的哪个条目（标准建议目录的显式关联）。
+    # 为空表示"这份资料没有归到任何目录条目下"，缺项统计时会报出来。
+    catalog_item_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("archive_catalog_items.id", ondelete="SET NULL"),
+        nullable=True, default=None)

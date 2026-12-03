@@ -21,6 +21,7 @@ from sqlalchemy.orm import Session
 from app.core.audit import record_audit
 from app.core.errors import err
 from app.models.archive import VOLUME_CATEGORIES, ArchiveItem, ArchiveVolume
+from app.models.archive_catalog import ArchiveCatalogItem
 from app.models.document import Document, DocumentVersion
 from app.models.user import User
 from app.services.permission import check_project_access, check_project_writable
@@ -62,7 +63,8 @@ def _item_out(row: ArchiveItem, docs: dict) -> dict:
         "document_version_id": row.document_version_id, "order_no": row.order_no,
         "archive_code": row.archive_code, "title_snapshot": row.title_snapshot,
         "version_snapshot": row.version_snapshot, "note": row.note,
-        "document_status": doc.status if doc else "", "created_at": row.created_at,
+        "document_status": doc.status if doc else "",
+        "catalog_item_id": row.catalog_item_id, "created_at": row.created_at,
     }
 
 
@@ -191,6 +193,16 @@ def _check_code_unique(db: Session, project_id: str, archive_code: str,
         err(409, "ARCHIVE_CODE_EXISTS", "档号在本工程内已被使用")
 
 
+def _catalog_item(db: Session, catalog_item_id: str) -> Optional[ArchiveCatalogItem]:
+    """校验目录条目存在；空字符串表示不挂目录，返回 None。"""
+    if not catalog_item_id:
+        return None
+    item = db.get(ArchiveCatalogItem, catalog_item_id)
+    if item is None:
+        err(404, "CATALOG_ITEM_NOT_FOUND", "归档目录条目不存在")
+    return item
+
+
 def add_item(db: Session, user: User, request: Request, volume_id: str, payload) -> dict:
     row, project = _volume(db, user, volume_id, "editor")
     _draft_only(row, project, user)
@@ -199,6 +211,7 @@ def add_item(db: Session, user: User, request: Request, volume_id: str, payload)
         err(404, "DOCUMENT_NOT_FOUND", "资料不存在")
     if doc.status not in ARCHIVABLE_STATUSES:
         err(409, "DOCUMENT_NOT_APPROVED_FOR_ARCHIVE", "资料未通过审核，不能组卷")
+    catalog_item = _catalog_item(db, getattr(payload, "catalog_item_id", "") or "")
     archive_code = (payload.archive_code or "").strip()
     _check_code_unique(db, row.project_id, archive_code)
     exists = db.execute(
@@ -222,6 +235,7 @@ def add_item(db: Session, user: User, request: Request, volume_id: str, payload)
         document_version_id=version.id if version else None,
         order_no=order_no, archive_code=archive_code,
         title_snapshot=doc.title, version_snapshot=doc.version, note=payload.note,
+        catalog_item_id=catalog_item.id if catalog_item else None,
     )
     db.add(item)
     db.flush()
@@ -247,6 +261,9 @@ def update_item(db: Session, user: User, request: Request, item_id: str, payload
         item.order_no = payload.order_no
     if payload.note is not None:
         item.note = payload.note
+    if payload.catalog_item_id is not None:
+        catalog_item = _catalog_item(db, payload.catalog_item_id)
+        item.catalog_item_id = catalog_item.id if catalog_item else None
     record_audit(db, request, "archive.item.update", "archive_item", item.id, row.project_id,
                  {"order_no": item.order_no, "archive_code": item.archive_code})
     db.commit()
@@ -378,3 +395,54 @@ def summary(db: Session, user: User, project_id: str) -> dict:
         .where(ArchiveVolume.project_id == project_id)
     ).scalar() or 0
     return {"volumes": len(volumes), "items": int(total_items), "by_status": by_status}
+
+
+def coverage(db: Session, user: User, project_id: str, catalog_code: str,
+             catalog_version: str) -> dict:
+    """按归档目录统计本项目还缺哪些应归档资料。
+
+    只统计目录中 `archive_state == "archive"`（● 归档保存）的条目：
+    标 `○` 的是过程保存，本来就不要求进馆，计进缺项只会制造假警报。
+    """
+    check_project_access(db, user, project_id)
+    catalog_rows = list(db.execute(
+        select(ArchiveCatalogItem).where(
+            ArchiveCatalogItem.catalog_code == catalog_code,
+            ArchiveCatalogItem.catalog_version == catalog_version,
+            ArchiveCatalogItem.archive_state == "archive",
+        ).order_by(ArchiveCatalogItem.item_no)
+    ).scalars().all())
+
+    linked = db.execute(
+        select(ArchiveItem.catalog_item_id, ArchiveItem.volume_id, ArchiveItem.archive_code)
+        .join(ArchiveVolume, ArchiveVolume.id == ArchiveItem.volume_id)
+        .where(ArchiveVolume.project_id == project_id,
+               ArchiveItem.catalog_item_id.isnot(None))
+    ).all()
+    by_catalog: dict[str, dict] = {}
+    for catalog_item_id, volume_id, archive_code in linked:
+        by_catalog.setdefault(catalog_item_id, {"volume_id": volume_id,
+                                                "archive_code": archive_code})
+
+    items = []
+    missing = 0
+    for row in catalog_rows:
+        hit = by_catalog.get(row.id)
+        if hit is None:
+            missing += 1
+        items.append({
+            "catalog_item_id": row.id,
+            "item_no": row.item_no,
+            "category_code": row.category_code,
+            "name": row.name,
+            "volume_id": hit["volume_id"] if hit else None,
+            "archive_code": hit["archive_code"] if hit else None,
+        })
+    return {
+        "catalog_code": catalog_code,
+        "catalog_version": catalog_version,
+        "total": len(catalog_rows),
+        "covered": len(catalog_rows) - missing,
+        "missing": missing,
+        "items": items,
+    }

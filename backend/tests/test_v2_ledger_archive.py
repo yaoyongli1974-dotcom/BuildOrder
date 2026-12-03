@@ -331,3 +331,112 @@ def test_archive_summary_and_permissions(client):
     r = client.post(f"{BASE}/projects/{pid}/archive-volumes",
                     json={"title": "越权"}, headers=_auth(stranger))
     assert r.status_code == 403
+
+
+# ------------------------------------------------------------------ 归档目录对照
+
+CATALOG_ITEMS = [
+    {"catalog_code": "JGJT185-2009", "catalog_version": "2009", "item_no": 1,
+     "category_code": "C1", "name": "混凝土浇筑记录", "source": "施工单位",
+     "construction_state": "archive", "supervision_state": "archive",
+     "owner_state": "archive", "archive_state": "archive"},
+    {"catalog_code": "JGJT185-2009", "catalog_version": "2009", "item_no": 2,
+     "category_code": "C2", "name": "钢筋隐蔽验收记录", "source": "施工单位",
+     "construction_state": "archive", "supervision_state": "archive",
+     "owner_state": "archive", "archive_state": "archive"},
+    {"catalog_code": "JGJT185-2009", "catalog_version": "2009", "item_no": 3,
+     "category_code": "C3", "name": "施工日志", "source": "施工单位",
+     "construction_state": "process", "supervision_state": "none",
+     "owner_state": "none", "archive_state": "process"},
+]
+
+
+def _catalog_link_scenario(c):
+    # _scenario 注册的第一个用户即 system_admin，直接用它导入目录参考数据
+    ctx = _scenario(c, "L")
+    admin = ctx["token"]
+    r = c.post(f"{BASE}/archive-catalog/import",
+               json={"items": CATALOG_ITEMS, "dry_run": False, "overwrite": True},
+               headers=_auth(admin))
+    assert r.status_code == 200, r.text
+    assert r.json()["created"] == 3, r.text
+    rows = c.get(f"{BASE}/archive-catalog/items",
+                 params={"catalog_code": "JGJT185-2009",
+                         "catalog_version": "2009"},
+                 headers=_auth(admin)).json()
+    by_no = {row["item_no"]: row for row in rows}
+    ctx["admin"] = admin
+    ctx["catalog"] = by_no
+    return ctx
+
+
+def _new_volume(c, ctx, no="VOL-1"):
+    r = c.post(f"{BASE}/projects/{ctx['pid']}/archive-volumes",
+               json={"volume_no": no, "title": "施工资料", "category": "construction"},
+               headers=_auth(ctx["token"]))
+    assert r.status_code in (200, 201), r.text
+    return r.json()
+
+
+def _add_link(c, ctx, vol_id, doc_id, code, catalog_item_id=""):
+    body = {"document_id": doc_id, "archive_code": code}
+    if catalog_item_id:
+        body["catalog_item_id"] = catalog_item_id
+    return c.post(f"{BASE}/projects/{ctx['pid']}/archive-volumes/{vol_id}/items",
+                  json=body, headers=_auth(ctx["token"]))
+
+
+def test_catalog_coverage_counts_archived_items_only(client):
+    ctx = _catalog_link_scenario(client)
+    doc_id = _approved_doc(client, ctx, ctx["items"][0]["id"])
+    vol = _new_volume(client, ctx)
+
+    r = _add_link(client, ctx, vol["id"], doc_id, "A-001", ctx["catalog"][1]["id"])
+    assert r.status_code in (200, 201), r.text
+    assert r.json()["catalog_item_id"] == ctx["catalog"][1]["id"]
+
+    cov = client.get(f"{BASE}/projects/{ctx['pid']}/archive-catalog-coverage",
+                     params={"catalog_code": "JGJT185-2009",
+                             "catalog_version": "2009"},
+                     headers=_auth(ctx["token"])).json()
+    # 第 3 条是 ○ 过程保存，不参与缺项统计
+    assert cov["total"] == 2, cov
+    assert cov["covered"] == 1, cov
+    assert cov["missing"] == 1, cov
+
+    by_no = {item["item_no"]: item for item in cov["items"]}
+    assert by_no[1]["volume_id"] == vol["id"]
+    assert by_no[1]["archive_code"] == "A-001"
+    assert by_no[2]["volume_id"] is None
+    assert by_no[2]["archive_code"] is None
+
+
+def test_catalog_coverage_counts_once_across_volumes(client):
+    ctx = _catalog_link_scenario(client)
+    doc1 = _approved_doc(client, ctx, ctx["items"][0]["id"])
+    doc2 = _approved_doc(client, ctx, ctx["items"][1]["id"])
+    vol1 = _new_volume(client, ctx, "VOL-1")
+    vol2 = _new_volume(client, ctx, "VOL-2")
+    cid = ctx["catalog"][1]["id"]
+
+    # 档号在项目内唯一，所以两卷用不同档号，但挂同一个目录条目
+    assert _add_link(client, ctx, vol1["id"], doc1, "A-001", cid).status_code in (200, 201)
+    assert _add_link(client, ctx, vol2["id"], doc2, "A-002", cid).status_code in (200, 201)
+
+    cov = client.get(f"{BASE}/projects/{ctx['pid']}/archive-catalog-coverage",
+                     params={"catalog_code": "JGJT185-2009",
+                             "catalog_version": "2009"},
+                     headers=_auth(ctx["token"])).json()
+    # 同一目录条目进了两卷，只算覆盖一次，不能虚增
+    assert cov["covered"] == 1, cov
+    assert cov["missing"] == 1, cov
+
+
+def test_catalog_link_rejects_unknown_item(client):
+    ctx = _catalog_link_scenario(client)
+    doc_id = _approved_doc(client, ctx, ctx["items"][0]["id"])
+    vol = _new_volume(client, ctx)
+
+    r = _add_link(client, ctx, vol["id"], doc_id, "A-001", "no-such-catalog-item")
+    assert r.status_code == 404, r.text
+    assert _err(r) == "CATALOG_ITEM_NOT_FOUND"

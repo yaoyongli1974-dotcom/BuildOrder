@@ -5,8 +5,8 @@ from sqlalchemy.orm import Session
 from app.core.database import get_db
 from app.core.deps import get_current_user
 from app.schemas.archive import (
-    HandoverIn, ItemIn, ItemOut, ItemPatch, ReorderIn, VolumeDetailOut, VolumeIn,
-    VolumeOut, VolumePatch,
+    CatalogCoverageOut, HandoverIn, ItemIn, ItemOut, ItemPatch, ReorderIn,
+    VolumeDetailOut, VolumeIn, VolumeOut, VolumePatch,
 )
 from app.services import archive_service
 
@@ -110,3 +110,12 @@ def export_package(project_id: str, volume_id: str, request: Request,
 def archive_summary(project_id: str, db: Session = Depends(get_db),
                     user=Depends(get_current_user)):
     return archive_service.summary(db, user, project_id)
+
+
+@router.get("/projects/{project_id}/archive-catalog-coverage",
+            response_model=CatalogCoverageOut,
+            summary="归档目录缺项对照（仅统计目录中标记为归档保存的条目）")
+def archive_catalog_coverage(project_id: str, catalog_code: str, catalog_version: str = "",
+                             db: Session = Depends(get_db),
+                             user=Depends(get_current_user)):
+    return archive_service.coverage(db, user, project_id, catalog_code, catalog_version)
