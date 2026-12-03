@@ -1,13 +1,29 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Alert, Button, Empty, Input, Select, Space, Statistic, Table, Tag, Typography } from 'antd';
+import {
+  Alert,
+  Button,
+  Checkbox,
+  Empty,
+  Input,
+  Progress,
+  Select,
+  Space,
+  Statistic,
+  Table,
+  Tag,
+  Typography,
+} from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { ReloadOutlined } from '@ant-design/icons';
+import { Link } from 'react-router-dom';
 import {
   archiveCatalogApi,
   type ArchiveCatalogItem,
+  type CatalogCoverageItem,
   type SaveState,
 } from '../api/archiveCatalog';
+import { projectsApi } from '../api/projects';
 import { getErrorMessage } from '../api/client';
 import { PageHeader, SectionCard } from '../components';
 
@@ -36,6 +52,8 @@ export function ArchiveCatalogPage() {
   const [categoryCode, setCategoryCode] = useState('');
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(0);
+  const [projectId, setProjectId] = useState('');
+  const [missingOnly, setMissingOnly] = useState(false);
 
   const catalogsQuery = useQuery({
     queryKey: ['archive-catalog'],
@@ -71,6 +89,73 @@ export function ArchiveCatalogPage() {
   const items = itemsQuery.data ?? [];
   const filtered = Boolean(categoryCode || keyword);
   const hasNext = items.length === PAGE_SIZE;
+
+  const projectsQuery = useQuery({
+    queryKey: ['projects', 'archive-catalog-picker'],
+    queryFn: () => projectsApi.list({ page_size: 100 }),
+  });
+  const projects = useMemo(() => projectsQuery.data?.items ?? [], [projectsQuery.data]);
+
+  const coverageQuery = useQuery({
+    queryKey: [
+      'archive-catalog-coverage',
+      projectId,
+      selected?.catalog_code,
+      selected?.catalog_version,
+    ],
+    queryFn: () =>
+      archiveCatalogApi.coverage(
+        projectId,
+        selected!.catalog_code,
+        selected!.catalog_version,
+      ),
+    enabled: Boolean(projectId && selected),
+  });
+
+  const coverage = coverageQuery.data;
+  const coverageItems = useMemo(() => {
+    const rows = coverage?.items ?? [];
+    return missingOnly ? rows.filter((row) => !row.volume_id) : rows;
+  }, [coverage, missingOnly]);
+
+  const coveragePercent = coverage && coverage.total > 0
+    ? Math.round((coverage.covered / coverage.total) * 100)
+    : 0;
+
+  const coverageColumns: ColumnsType<CatalogCoverageItem> = [
+    { title: '序号', dataIndex: 'item_no', width: 70, align: 'right' },
+    {
+      title: '类别',
+      dataIndex: 'category_code',
+      width: 110,
+      render: (code: string) => code || '—',
+    },
+    { title: '工程资料名称', dataIndex: 'name' },
+    {
+      title: '状态',
+      dataIndex: 'volume_id',
+      width: 110,
+      render: (volumeId: string | null) =>
+        volumeId ? <Tag color="green">已归档</Tag> : <Tag color="red">缺项</Tag>,
+    },
+    {
+      title: '档号',
+      dataIndex: 'archive_code',
+      width: 130,
+      render: (code: string | null) => code || <Text type="secondary">—</Text>,
+    },
+    {
+      title: '操作',
+      key: 'action',
+      width: 110,
+      render: (_, row) =>
+        row.volume_id ? (
+          <Link to={`/projects/${projectId}/archive`}>查看案卷</Link>
+        ) : (
+          <Link to={`/projects/${projectId}/archive`}>去组卷</Link>
+        ),
+    },
+  ];
 
   const columns: ColumnsType<ArchiveCatalogItem> = [
     { title: '序号', dataIndex: 'item_no', width: 70, align: 'right' },
@@ -184,6 +269,107 @@ export function ArchiveCatalogPage() {
             刷新
           </Button>
         </Space>
+      </SectionCard>
+
+      <SectionCard
+        title="项目缺项对照"
+        extra={
+          <Checkbox
+            checked={missingOnly}
+            onChange={(e) => setMissingOnly(e.target.checked)}
+            disabled={!coverage}
+          >
+            只看缺项
+          </Checkbox>
+        }
+      >
+        <Space wrap size="large" align="end" style={{ marginBottom: 16 }}>
+          <div>
+            <Text type="secondary" style={{ display: 'block', marginBottom: 4 }}>
+              选择项目
+            </Text>
+            <Select
+              showSearch
+              optionFilterProp="label"
+              style={{ minWidth: 320 }}
+              value={projectId || undefined}
+              placeholder={projectsQuery.isLoading ? '加载中…' : '选择要对照的项目'}
+              onChange={(value) => setProjectId(value)}
+              options={projects.map((p) => ({
+                value: p.id,
+                label: `${p.name}（${p.code}）`,
+              }))}
+            />
+          </div>
+          <Button
+            icon={<ReloadOutlined />}
+            disabled={!projectId}
+            onClick={() => coverageQuery.refetch()}
+          >
+            刷新对照
+          </Button>
+          {coverage ? (
+            <>
+              <Statistic title="应归档" value={coverage.total} />
+              <Statistic
+                title="已归档"
+                value={coverage.covered}
+                valueStyle={{ color: '#389e0d' }}
+              />
+              <Statistic
+                title="缺项"
+                value={coverage.missing}
+                valueStyle={{ color: coverage.missing ? '#cf1322' : undefined }}
+              />
+              <div style={{ width: 180 }}>
+                <Text type="secondary" style={{ fontSize: 12 }}>
+                  归档完成度
+                </Text>
+                <Progress percent={coveragePercent} size="small" />
+              </div>
+            </>
+          ) : null}
+        </Space>
+
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 16 }}
+          message="只统计目录中标记为「归档保存（●）」的条目"
+          description="标为「过程保存（○）」的条目是否归档由项目自行确定，不计入缺项。同一目录条目进入多个案卷只算覆盖一次。"
+        />
+
+        {coverageQuery.isError ? (
+          <Alert type="error" showIcon message={getErrorMessage(coverageQuery.error)} />
+        ) : null}
+
+        <Table<CatalogCoverageItem>
+          rowKey="catalog_item_id"
+          size="small"
+          loading={coverageQuery.isLoading}
+          columns={coverageColumns}
+          dataSource={coverageItems}
+          pagination={{ pageSize: 20, showSizeChanger: false, hideOnSinglePage: true }}
+          scroll={{ x: 760 }}
+          onRow={(row) =>
+            row.volume_id ? {} : { style: { background: '#fff1f0' } }
+          }
+          locale={{
+            emptyText: (
+              <Empty
+                description={
+                  !projectId
+                    ? '先选择项目'
+                    : coverage && coverage.total === 0
+                      ? '当前目录没有标记为「归档保存」的条目'
+                      : missingOnly
+                        ? '没有缺项，目录已全部归档'
+                        : '暂无数据'
+                }
+              />
+            ),
+          }}
+        />
       </SectionCard>
 
       <SectionCard

@@ -29,6 +29,25 @@ export interface ArchiveCatalogItem {
   note: string;
 }
 
+/** 目录条目在本项目的覆盖情况；volume_id 为空表示尚未组卷归档 */
+export interface CatalogCoverageItem {
+  catalog_item_id: string;
+  item_no: number;
+  category_code: string;
+  name: string;
+  volume_id: string | null;
+  archive_code: string | null;
+}
+
+export interface CatalogCoverage {
+  catalog_code: string;
+  catalog_version: string;
+  total: number;
+  covered: number;
+  missing: number;
+  items: CatalogCoverageItem[];
+}
+
 export interface ArchiveCatalogItemQuery {
   catalog_code?: string;
   catalog_version?: string;
@@ -52,4 +71,13 @@ export const archiveCatalogApi = {
 
   listItems: (query: ArchiveCatalogItemQuery = {}) =>
     request<ArchiveCatalogItem[]>(`/archive-catalog/items${qs({ ...query })}`),
+
+  /** 项目维度缺项对照：只统计目录中标记为「归档保存（●）」的条目 */
+  coverage: (projectId: string, catalogCode: string, catalogVersion: string) =>
+    request<CatalogCoverage>(
+      `/projects/${projectId}/archive-catalog-coverage${qs({
+        catalog_code: catalogCode,
+        catalog_version: catalogVersion,
+      })}`,
+    ),
 };
