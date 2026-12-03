@@ -10,7 +10,7 @@ from app.core.deps import get_current_user, require_system_admin
 from app.models.ai_billing import AiPriceVersion
 from app.schemas.ai_governance import (
     AiBudgetOut, AiCheckOut, AiContextOut, AiPriceIn, AiPriceOut, AiUsageOut,
-    ClauseImportIn, ClauseOut,
+    ClauseImportIn, ClauseImportReportOut, ClauseOut,
 )
 from app.services import ai_billing_service, ai_service
 from app.services.ai_model_adapters import providers_info
@@ -94,8 +94,10 @@ def list_clauses(code: str | None = None, limit: int = Query(100, ge=1, le=500),
     return ai_service.list_clauses(db, user, code, limit)
 
 
-@router.post("/clauses/import", summary="导入规范条文（仅系统管理员，需提供来源）")
+@router.post("/clauses/import", response_model=ClauseImportReportOut,
+             summary="导入规范条文（仅系统管理员，需提供来源；支持 dry_run/strict/overwrite）")
 def import_clauses(payload: ClauseImportIn, request: Request,
                    db: Session = Depends(get_db), admin=Depends(require_system_admin)):
     return ai_service.import_clauses(
-        db, admin, [row.model_dump() for row in payload.clauses], request=request)
+        db, admin, [row.model_dump() for row in payload.clauses], request=request,
+        dry_run=payload.dry_run, strict=payload.strict, overwrite=payload.overwrite)

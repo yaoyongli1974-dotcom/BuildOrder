@@ -1,6 +1,6 @@
 """v1.5 AI 治理 API 出入参。"""
 from datetime import date, datetime
-from typing import Optional
+from typing import Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -40,18 +40,45 @@ class AiCheckOut(BaseModel):
 
 
 class ClauseIn(BaseModel):
-    code: str = Field(min_length=1, max_length=100)
+    # 单行缺失不在 schema 层拦截，由 import_clauses 逐行判为 rejected 并给出原因，
+    # 避免一条脏数据导致整批 422。
+    code: str = Field(default="", max_length=100)
     clause_no: str = Field(default="", max_length=60)
     title: str = Field(default="", max_length=255)
-    content: str = Field(min_length=1)
-    source_document: str = Field(min_length=1, max_length=255)
+    content: str = ""
+    source_document: str = Field(default="", max_length=255)
     source_url: str = Field(default="", max_length=500)
-    version: str = Field(min_length=1, max_length=60)
-    effective_date: Optional[date] = None
+    version: str = Field(default="", max_length=60)
+    # 日期用字符串接收，由服务层逐行解析；格式错误只影响该行，不整批 422。
+    effective_date: str = Field(default="", max_length=32)
 
 
 class ClauseImportIn(BaseModel):
     clauses: list[ClauseIn] = Field(min_length=1, max_length=500)
+    dry_run: bool = False
+    strict: bool = False
+    overwrite: bool = True
+
+
+class ClauseImportRowOut(BaseModel):
+    index: int
+    code: str
+    clause_no: str
+    version: str
+    action: Literal["created", "updated", "skipped", "conflict", "rejected"]
+    reason: str
+    warnings: list[str] = Field(default_factory=list)
+
+
+class ClauseImportReportOut(BaseModel):
+    created: int
+    updated: int
+    skipped: int
+    conflict: int
+    rejected: int
+    dry_run: bool
+    rows: list[ClauseImportRowOut]
+    note: str
 
 
 class ClauseOut(BaseModel):

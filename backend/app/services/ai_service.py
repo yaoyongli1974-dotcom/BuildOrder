@@ -393,48 +393,128 @@ def list_clauses(db: Session, user, code: str | None = None, limit: int = 100) -
                            .limit(min(max(limit, 1), 500))).scalars().all())
 
 
-def import_clauses(db: Session, user, rows: list[dict], request=None) -> dict:
+def _parse_effective_date(value) -> date | None:
+    if value in (None, ""):
+        return None
+    if isinstance(value, date):
+        return value
+    try:
+        return date.fromisoformat(str(value).strip())
+    except ValueError:
+        return None
+
+
+def import_clauses(db: Session, user, rows: list[dict], request=None, *,
+                   dry_run: bool = False, strict: bool = False,
+                   overwrite: bool = True) -> dict:
+    """批量导入规范条文。
+
+    逐行判定，不因单行失败中断整批；返回逐行动作与计数，便于人工核对来源。
+
+    - dry_run：只计算将发生的动作，不写库、不写审计；
+    - strict：要求条文的 code 已在 standards 主数据登记，否则该行 rejected；
+      已登记但 verification_state != verified 时给出 STANDARD_UNVERIFIED 警告；
+    - overwrite=False：同 (code, clause_no, version) 内容变化时不覆盖，记为 conflict。
+    """
     if getattr(user, "role", None) != "system_admin":
         err(403, "ADMIN_REQUIRED", "仅系统管理员可导入规范条文")
-    created = updated = skipped = 0
-    for raw in rows:
+    from app.models.standard import Standard  # 局部导入，避免循环依赖
+
+    counts = {"created": 0, "updated": 0, "skipped": 0, "conflict": 0, "rejected": 0}
+    report_rows: list[dict] = []
+    seen: set[tuple[str, str, str]] = set()
+
+    def reject(index: int, code: str, clause_no: str, version: str, reason: str) -> None:
+        counts["rejected"] += 1
+        report_rows.append({"index": index, "code": code, "clause_no": clause_no,
+                            "version": version, "action": "rejected", "reason": reason,
+                            "warnings": []})
+
+    for index, raw in enumerate(rows, start=1):
         code = str(raw.get("code") or "").strip()
         clause_no = str(raw.get("clause_no") or "").strip()
         version = str(raw.get("version") or "").strip()
         content = str(raw.get("content") or "").strip()
         source_document = str(raw.get("source_document") or "").strip()
-        if not code or not version or not content or not source_document:
-            err(422, "CLAUSE_INCOMPLETE",
-                "条文必须包含 code、version、content 与可追溯的 source_document")
+        missing = [name for name, value in (("code", code), ("version", version),
+                                            ("content", content),
+                                            ("source_document", source_document)) if not value]
+        if missing:
+            reject(index, code, clause_no, version,
+                   f"CLAUSE_INCOMPLETE: 缺少 {'/'.join(missing)}")
+            continue
+
+        key = (code, clause_no, version)
+        if key in seen:
+            reject(index, code, clause_no, version,
+                   "DUPLICATE_IN_PAYLOAD: 同一批次内重复的 (code, clause_no, version)")
+            continue
+        seen.add(key)
+
+        warnings: list[str] = []
+        if strict:
+            standard = db.execute(
+                select(Standard).where(Standard.code == code)).scalars().first()
+            if standard is None:
+                reject(index, code, clause_no, version,
+                       "STANDARD_NOT_REGISTERED: 标准未在标准主数据登记，禁止导入条文")
+                continue
+            if standard.verification_state != "verified":
+                warnings.append("STANDARD_UNVERIFIED: 标准尚未核实，条文不得作为合规依据")
+
+        effective_date = _parse_effective_date(raw.get("effective_date"))
+        if raw.get("effective_date") not in (None, "") and effective_date is None:
+            reject(index, code, clause_no, version,
+                   "INVALID_EFFECTIVE_DATE: effective_date 必须为 YYYY-MM-DD")
+            continue
+
         checksum = hashlib.sha256(
             f"{code}|{clause_no}|{version}|{content}".encode("utf-8")).hexdigest()
         existing = db.execute(select(StandardClause).where(
             StandardClause.code == code, StandardClause.clause_no == clause_no,
             StandardClause.version == version)).scalar_one_or_none()
-        if existing is not None:
-            if existing.checksum == checksum:
-                skipped += 1
-                continue
-            existing.content = content
-            existing.title = str(raw.get("title") or "")[:255]
-            existing.source_document = source_document[:255]
-            existing.source_url = str(raw.get("source_url") or "")[:500]
-            existing.effective_date = raw.get("effective_date")
-            existing.checksum = checksum
-            existing.imported_by = user.id
-            db.add(existing)
-            updated += 1
-            continue
-        db.add(StandardClause(
-            code=code[:100], clause_no=clause_no[:60],
-            title=str(raw.get("title") or "")[:255], content=content,
-            source_document=source_document[:255],
-            source_url=str(raw.get("source_url") or "")[:500],
-            version=version[:60], effective_date=raw.get("effective_date"),
-            checksum=checksum, imported_by=user.id))
-        created += 1
-    record_audit(db, request, "ai.clauses_import", "standard_clause", "",
-                 None, {"created": created, "updated": updated, "skipped": skipped})
-    db.commit()
-    return {"created": created, "updated": updated, "skipped": skipped,
-            "note": "内容真实性由导入管理员负责；系统不生成或改写规范条文。"}
+
+        if existing is None:
+            action, reason = "created", "新条文"
+            if not dry_run:
+                db.add(StandardClause(
+                    code=code[:100], clause_no=clause_no[:60],
+                    title=str(raw.get("title") or "")[:255], content=content,
+                    source_document=source_document[:255],
+                    source_url=str(raw.get("source_url") or "")[:500],
+                    version=version[:60], effective_date=effective_date,
+                    checksum=checksum, imported_by=user.id))
+        elif existing.checksum == checksum:
+            action, reason = "skipped", "内容未变化"
+        elif not overwrite:
+            action, reason = "conflict", "CLAUSE_VERSION_CONFLICT: 同版本内容已存在且 overwrite=False"
+        else:
+            action, reason = "updated", "内容变化，已按 overwrite=True 覆盖"
+            if not dry_run:
+                existing.content = content
+                existing.title = str(raw.get("title") or "")[:255]
+                existing.source_document = source_document[:255]
+                existing.source_url = str(raw.get("source_url") or "")[:500]
+                existing.effective_date = effective_date
+                existing.checksum = checksum
+                existing.imported_by = user.id
+                db.add(existing)
+
+        counts[action] += 1
+        report_rows.append({"index": index, "code": code, "clause_no": clause_no,
+                            "version": version, "action": action, "reason": reason,
+                            "warnings": warnings})
+
+    if dry_run:
+        db.rollback()
+    else:
+        record_audit(db, request, "ai.clauses_import", "standard_clause", "", None,
+                     {**counts, "strict": strict, "overwrite": overwrite})
+        db.commit()
+    return {
+        **counts,
+        "dry_run": dry_run,
+        "rows": report_rows,
+        "note": ("预演结果，未写入任何数据。" if dry_run else
+                 "内容真实性由导入管理员负责；系统不生成或改写规范条文。"),
+    }
