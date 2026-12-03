@@ -2,3 +2,6 @@
 # 该值只存在于 CI 的 /tmp 探针文件，提交 991de02 已改为非密钥占位符；
 # 保留指纹仅用于让历史提交扫描通过。
 991de02296278f5f3010488cc73eb29f926b6f2d:.github/workflows/ci.yml:generic-api-key:512
+# 误报：API 设计文档中的 HTTP 请求示例，`Idempotency-Key` 一行的示例值被 generic-api-key 规则命中。
+# 该文档已改为中文占位符，此处保留指纹仅用于让历史提交 62e358c 的扫描通过。
+62e358c6c3dbbc5cac121727627c9f404695bcf1:docs/product/v2.0-assessment/12-api-design.md:generic-api-key:141

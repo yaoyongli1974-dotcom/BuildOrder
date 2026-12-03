@@ -138,7 +138,7 @@
 
 ```http
 POST /api/v1/projects/prj_01/plans:generate
-Idempotency-Key: 7f3c2a1e-plan-v1
+Idempotency-Key: <由客户端生成的请求标识>
 Content-Type: application/json
 
 {"standard_set_id": "ss_shaanxi_fangjian_2025", "mode": "preview",
