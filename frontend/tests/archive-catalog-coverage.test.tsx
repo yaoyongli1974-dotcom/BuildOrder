@@ -129,4 +129,21 @@ describe('归档目录缺项对照', () => {
     );
     expect(screen.getByText('缺项资料')).toBeInTheDocument();
   });
+
+  it('项目下拉按关键词走服务端搜索', async () => {
+    renderPage();
+    const placeholder = await screen.findByText('选择要对照的项目');
+    const input = placeholder.closest('.ant-select')?.querySelector('input');
+    expect(input).toBeTruthy();
+    fireEvent.change(input!, { target: { value: '示范' } });
+
+    await waitFor(
+      () =>
+        expect(projectsApi.list).toHaveBeenLastCalledWith({
+          page_size: 100,
+          search: '示范',
+        }),
+      { timeout: 2000 },
+    );
+  });
 });

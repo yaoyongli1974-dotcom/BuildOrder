@@ -49,24 +49,25 @@
 
 ## 38.5 测试
 
-`frontend/tests/archive-catalog-coverage.test.tsx`，2 个用例：
+`frontend/tests/archive-catalog-coverage.test.tsx`，3 个用例：
 
 1. 选项目后按所选目录调用 `coverage('p1', 'JGJT185-2009', '2009')`，展示已归档/缺项行、档号、完成度 50%；
-2. 勾选「只看缺项」后已归档行从表格消失。
+2. 勾选「只看缺项」后已归档行从表格消失；
+3. 项目下拉输入关键词后，以 `{page_size: 100, search: '示范'}` 重新请求，验证远程搜索。
 
 验证：
 
 ```
 npm run typecheck                      → 通过
 npm run lint                           → 0 errors（9 条历史 warning，上限 50）
-npx vitest run tests/archive-catalog-coverage.test.tsx → 2 passed
-npm run test                           → 22 files / 107 tests passed
+npx vitest run tests/archive-catalog-coverage.test.tsx → 3 passed
+npm run test                           → 22 files / 108 tests passed
 npm run build                           → 通过
 ```
 
 ## 38.6 边界
 
-1. **项目下拉只取前 100 个**：项目多于 100 时没有分页/远程搜索，需要后续改成服务端搜索；
+1. **项目下拉走服务端搜索**：输入关键词后 300ms 防抖请求 `GET /projects?search=`，单次仍最多 100 条；搜索时已选项目不在结果里，补一个占位选项避免显示裸 id；
 2. **未做「一键挂接」**：缺项行只能跳去组卷页手工挂目录条目，不在目录页直接建链接——挂接需要选资料、定档号，放在组卷页更符合现有流程；
 3. **跳转不定位**：「查看案卷」跳到组卷页顶部，不滚动到具体案卷；
 4. **目录选择是全局的**：切目录会同时重置下方目录条目分页，但不会重置缺项表的「只看缺项」；
@@ -74,6 +75,6 @@ npm run build                           → 通过
 
 ## 38.7 下一步
 
-- 项目选择器改远程搜索（`search` 参数 + 防抖），去掉 100 条硬上限；
+- 项目选择器已走远程搜索，后续可再补「最近使用」快捷入口；
 - 缺项表支持按类别筛选，与下方目录条目联动；
 - 若业务确认资料计划应与归档目录同源，再把 `document_plans` 接到同一份目录上——那是口径合并，先确认再动手。

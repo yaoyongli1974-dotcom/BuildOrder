@@ -53,7 +53,15 @@ export function ArchiveCatalogPage() {
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(0);
   const [projectId, setProjectId] = useState('');
+  const [projectLabel, setProjectLabel] = useState('');
+  const [projectSearch, setProjectSearch] = useState('');
+  const [debouncedProjectSearch, setDebouncedProjectSearch] = useState('');
   const [missingOnly, setMissingOnly] = useState(false);
+
+  useEffect(() => {
+    const timer = setTimeout(() => setDebouncedProjectSearch(projectSearch.trim()), 300);
+    return () => clearTimeout(timer);
+  }, [projectSearch]);
 
   const catalogsQuery = useQuery({
     queryKey: ['archive-catalog'],
@@ -91,10 +99,25 @@ export function ArchiveCatalogPage() {
   const hasNext = items.length === PAGE_SIZE;
 
   const projectsQuery = useQuery({
-    queryKey: ['projects', 'archive-catalog-picker'],
-    queryFn: () => projectsApi.list({ page_size: 100 }),
+    queryKey: ['projects', 'archive-catalog-picker', debouncedProjectSearch],
+    queryFn: () =>
+      projectsApi.list({
+        page_size: 100,
+        search: debouncedProjectSearch || undefined,
+      }),
   });
   const projects = useMemo(() => projectsQuery.data?.items ?? [], [projectsQuery.data]);
+  // 远程搜索会刷新候选列表，已选项目可能不在新结果里；补一个占位选项，避免下拉显示裸 id。
+  const projectOptions = useMemo(() => {
+    const options = projects.map((p) => ({
+      value: p.id,
+      label: `${p.name}（${p.code}）`,
+    }));
+    if (projectId && !options.some((opt) => opt.value === projectId)) {
+      options.unshift({ value: projectId, label: projectLabel || projectId });
+    }
+    return options;
+  }, [projects, projectId, projectLabel]);
 
   const coverageQuery = useQuery({
     queryKey: [
@@ -229,7 +252,7 @@ export function ArchiveCatalogPage() {
         showIcon
         style={{ marginBottom: 16 }}
         message="未与官方原文核对，不得作为合规依据"
-        description="● 归档保存、○ 过程保存为原表标注；标为「待确认」的 3 处符号压在跨页缝上，尚未核定。"
+        description="● 归档保存、○ 过程保存为原表标注；原扫描件中不可辨认的符号标为「待确认」，不臆测。"
       />
 
       <SectionCard title="目录清单">
@@ -290,15 +313,21 @@ export function ArchiveCatalogPage() {
             </Text>
             <Select
               showSearch
-              optionFilterProp="label"
+              filterOption={false}
               style={{ minWidth: 320 }}
               value={projectId || undefined}
               placeholder={projectsQuery.isLoading ? '加载中…' : '选择要对照的项目'}
-              onChange={(value) => setProjectId(value)}
-              options={projects.map((p) => ({
-                value: p.id,
-                label: `${p.name}（${p.code}）`,
-              }))}
+              notFoundContent={projectsQuery.isLoading ? '搜索中…' : '没有匹配的项目'}
+              onSearch={setProjectSearch}
+              onOpenChange={(open) => {
+                if (!open) setProjectSearch('');
+              }}
+              onChange={(value) => {
+                setProjectId(value);
+                const hit = projects.find((p) => p.id === value);
+                setProjectLabel(hit ? `${hit.name}（${hit.code}）` : '');
+              }}
+              options={projectOptions}
             />
           </div>
           <Button
