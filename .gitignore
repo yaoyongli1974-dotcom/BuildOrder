@@ -28,3 +28,6 @@ frontend/.vite/
 .idea/
 .DS_Store
 .playwright-mcp/
+
+# 标准条文原文有版权，不入公开仓库
+/data/clauses/
