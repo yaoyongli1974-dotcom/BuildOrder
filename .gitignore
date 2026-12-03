@@ -31,3 +31,6 @@ frontend/.vite/
 
 # 标准条文原文有版权，不入公开仓库
 /data/clauses/
+
+# 临时工作目录
+/.tmp/
