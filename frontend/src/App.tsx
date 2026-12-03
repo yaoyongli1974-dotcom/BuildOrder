@@ -35,6 +35,7 @@ const ProjectWorkbenchPage = lazy(() => import('./pages/ProjectWorkbench').then(
 const QualityCenterPage = lazy(() => import('./pages/QualityCenter').then((m) => ({ default: m.QualityCenterPage })));
 const BatchCenterPage = lazy(() => import('./pages/BatchCenter').then((m) => ({ default: m.BatchCenterPage })));
 const CatalogCenterPage = lazy(() => import('./pages/CatalogCenter').then((m) => ({ default: m.CatalogCenterPage })));
+const ArchiveCatalogPage = lazy(() => import('./pages/ArchiveCatalog').then((m) => ({ default: m.ArchiveCatalogPage })));
 const BillingPage = lazy(() => import('./pages/Billing').then((m) => ({ default: m.BillingPage })));
 const OrdersPage = lazy(() => import('./pages/Orders').then((m) => ({ default: m.OrdersPage })));
 const AnalyticsPage = lazy(() => import('./pages/Analytics').then((m) => ({ default: m.AnalyticsPage })));
@@ -151,6 +152,7 @@ export function AppRoutes() {
           <Route path="approvals" element={<ApprovalsPage />} />
           <Route path="organizations" element={<OrganizationsPage />} />
           <Route path="catalogs" element={<CatalogCenterPage />} />
+          <Route path="archive-catalog" element={<ArchiveCatalogPage />} />
           <Route path="billing" element={<BillingPage />} />
           <Route path="orders" element={<OrdersPage />} />
           <Route path="admin/analytics" element={<AnalyticsPage />} />
