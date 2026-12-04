@@ -29,6 +29,8 @@ export interface ArchiveItem {
   version_snapshot: number;
   note: string;
   document_status: string;
+  /** 挂接的归档目录条目；为空表示未挂接 */
+  catalog_item_id?: string | null;
   created_at: string;
 }
 
@@ -61,6 +63,8 @@ export interface ArchiveItemInput {
   archive_code?: string;
   order_no?: number;
   note?: string;
+  /** 挂接归档目录条目；空串表示不挂接 */
+  catalog_item_id?: string;
 }
 
 export interface ArchiveItemPatchInput {

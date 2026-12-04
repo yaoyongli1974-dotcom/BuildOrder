@@ -115,6 +115,10 @@ describe('归档目录缺项对照', () => {
     expect(screen.getAllByText('缺项').length).toBeGreaterThan(0);
     expect(screen.getByText('归档完成度')).toBeInTheDocument();
     expect(screen.getByText('50%')).toBeInTheDocument();
+
+    const goArchive = screen.getByText('去组卷').closest('a');
+    expect(goArchive).toHaveAttribute('href', expect.stringContaining('catalog_item_id=ci-2'));
+    expect(goArchive).toHaveAttribute('href', expect.stringContaining('catalog_code=JGJT185-2009'));
   });
 
   it('只看缺项时隐藏已归档条目', async () => {

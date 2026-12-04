@@ -15,10 +15,13 @@ import {
   ReloadOutlined,
   SendOutlined,
 } from '@ant-design/icons';
-import { useParams } from 'react-router-dom';
+import { useParams, useSearchParams } from 'react-router-dom';
 import {
   archiveApi, type ArchiveItem, type ArchiveVolume, type VolumeCategory,
 } from '../api/archive';
+import {
+  archiveCatalogApi, type ArchiveCatalogItem, type ArchiveCatalogSummary,
+} from '../api/archiveCatalog';
 import { documentsApi } from '../api/documents';
 import type { DocumentMeta } from '../types/api';
 import { ApiException, getErrorMessage } from '../api/client';
@@ -63,6 +66,8 @@ interface AddItemFormValues {
   document_id: string;
   archive_code?: string;
   note?: string;
+  catalog_key?: string;
+  catalog_item_id?: string;
 }
 
 interface EditItemFormValues {
@@ -88,8 +93,17 @@ function errorMessage(error: unknown, overrides: Record<string, string> = {}): s
 export default function ArchivePage() {
   const { id: projectId = '' } = useParams();
   const qc = useQueryClient();
-  const [selectedVolumeId, setSelectedVolumeId] = useState<string>();
-  const [selectionInitialized, setSelectionInitialized] = useState(false);
+  const [searchParams, setSearchParams] = useSearchParams();
+  const pendingCatalogId = searchParams.get('catalog_item_id') || '';
+  const pendingCatalogCode = searchParams.get('catalog_code') || '';
+  const pendingCatalogVersion = searchParams.get('catalog_version') || '';
+  const pendingCatalogLabel = searchParams.get('label') || '';
+  const [selectedVolumeId, setSelectedVolumeId] = useState<string | undefined>(
+    () => searchParams.get('volume_id') || undefined,
+  );
+  const [selectionInitialized, setSelectionInitialized] = useState(
+    () => Boolean(searchParams.get('volume_id')),
+  );
   const [volumeModalOpen, setVolumeModalOpen] = useState(false);
   const [editingVolume, setEditingVolume] = useState<ArchiveVolume | null>(null);
   const [addItemOpen, setAddItemOpen] = useState(false);
@@ -99,6 +113,7 @@ export default function ArchivePage() {
   const [addItemForm] = Form.useForm<AddItemFormValues>();
   const [editItemForm] = Form.useForm<EditItemFormValues>();
   const [handoverForm] = Form.useForm<HandoverFormValues>();
+  const catalogKeyValue = Form.useWatch('catalog_key', addItemForm);
 
   const volumesQuery = useQuery({
     queryKey: ['archive-volumes', projectId],
@@ -128,6 +143,25 @@ export default function ArchivePage() {
     },
     enabled: Boolean(projectId) && addItemOpen,
   });
+  const catalogsQuery = useQuery({
+    queryKey: ['archive-catalog'],
+    queryFn: () => archiveCatalogApi.listCatalogs(),
+    enabled: addItemOpen,
+  });
+  const catalogItemsQuery = useQuery({
+    queryKey: ['archive-catalog-items-link', catalogKeyValue],
+    queryFn: () => {
+      const [code, version] = (catalogKeyValue || '').split('@@');
+      return archiveCatalogApi.listItems({
+        catalog_code: code,
+        catalog_version: version,
+        limit: 500,
+      });
+    },
+    enabled: addItemOpen && Boolean(catalogKeyValue),
+  });
+  const catalogs: ArchiveCatalogSummary[] = catalogsQuery.data ?? [];
+  const catalogItems: ArchiveCatalogItem[] = catalogItemsQuery.data ?? [];
 
   const volumes = useMemo(() => volumesQuery.data ?? [], [volumesQuery.data]);
   const selectedVolume = detailQuery.data?.volume
@@ -242,11 +276,13 @@ export default function ArchivePage() {
       document_id: values.document_id,
       archive_code: values.archive_code?.trim() || undefined,
       note: values.note,
+      ...(values.catalog_item_id ? { catalog_item_id: values.catalog_item_id } : {}),
     }),
     onSuccess: () => {
-      message.success('资料已加入案卷');
+      message.success(pendingCatalogId ? '资料已加入案卷并挂接目录条目' : '资料已加入案卷');
       setAddItemOpen(false);
       addItemForm.resetFields();
+      if (pendingCatalogId) setSearchParams({}, { replace: true });
       if (selectedVolumeId) refresh(selectedVolumeId);
     },
     onError: (error) => message.error(errorMessage(error, {
@@ -449,6 +485,14 @@ export default function ArchivePage() {
         <Tag color={DOCUMENT_STATUS[value]?.color}>{DOCUMENT_STATUS[value]?.label || value || '—'}</Tag>
       ),
     },
+    {
+      title: '目录',
+      dataIndex: 'catalog_item_id',
+      width: 90,
+      render: (value?: string | null) => (
+        value ? <Tag color="green">已挂接</Tag> : <Text type="secondary">—</Text>
+      ),
+    },
     { title: '备注', dataIndex: 'note', width: 160, render: (value: string) => value || '—' },
     ...(readOnly ? [] : [{
       title: '操作',
@@ -479,6 +523,21 @@ export default function ArchivePage() {
     }]),
   ];
 
+  const clearPendingCatalog = () => setSearchParams({}, { replace: true });
+
+  const openAddItem = (withCatalog = false) => {
+    addItemForm.resetFields();
+    if (withCatalog && pendingCatalogId) {
+      addItemForm.setFieldsValue({
+        catalog_key: pendingCatalogCode
+          ? `${pendingCatalogCode}@@${pendingCatalogVersion}`
+          : undefined,
+        catalog_item_id: pendingCatalogId,
+      });
+    }
+    setAddItemOpen(true);
+  };
+
   if (volumesQuery.isLoading) return <LoadingState />;
   if (volumesQuery.isError) {
     return <ErrorState message="案卷列表加载失败" onRetry={() => volumesQuery.refetch()} />;
@@ -492,8 +551,7 @@ export default function ArchivePage() {
           size="small"
           icon={<PlusOutlined />}
           onClick={() => {
-            addItemForm.resetFields();
-            setAddItemOpen(true);
+            openAddItem();
           }}
         >
           添加资料
@@ -538,6 +596,39 @@ export default function ArchivePage() {
         )}
       />
       <ProjectTabs active="archive" />
+
+      {pendingCatalogId && (
+        <Alert
+          type="info"
+          showIcon
+          style={{ marginBottom: 12 }}
+          message={`来自缺项对照：${pendingCatalogLabel || '所选目录条目'}`}
+          description="选择一个草稿案卷后添加资料，该资料会挂接到这个目录条目；缺项统计随之更新。"
+          action={(
+            <Space>
+              <Button
+                type="primary"
+                size="small"
+                onClick={() => {
+                  if (!selectedVolume) {
+                    if (volumes.length === 0) openCreateVolume();
+                    else message.info('请先在左侧选择一个草稿案卷');
+                    return;
+                  }
+                  if (readOnly) {
+                    message.info('该案卷已锁定，请选择或新建草稿案卷');
+                    return;
+                  }
+                  openAddItem(true);
+                }}
+              >
+                添加资料
+              </Button>
+              <Button size="small" onClick={clearPendingCatalog}>忽略</Button>
+            </Space>
+          )}
+        />
+      )}
 
       {handedOver && (
         <Alert
@@ -713,6 +804,39 @@ export default function ArchivePage() {
             tooltip="档号在同一项目内唯一；留空表示暂不编制档号"
           >
             <Input maxLength={64} placeholder="例如：JZ-001" />
+          </Form.Item>
+          <Form.Item
+            name="catalog_key"
+            label="归档目录（可选）"
+            tooltip="挂接后，归档目录缺项对照会把这份资料算作已归档"
+          >
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              loading={catalogsQuery.isLoading}
+              placeholder="不挂接归档目录"
+              onChange={() => addItemForm.setFieldValue('catalog_item_id', undefined)}
+              options={catalogs.map((catalog) => ({
+                value: `${catalog.catalog_code}@@${catalog.catalog_version}`,
+                label: `${catalog.catalog_code}（${catalog.catalog_version}）· ${catalog.total} 条`,
+              }))}
+            />
+          </Form.Item>
+          <Form.Item name="catalog_item_id" label="目录条目（可选）">
+            <Select
+              allowClear
+              showSearch
+              optionFilterProp="label"
+              disabled={!catalogKeyValue}
+              loading={catalogItemsQuery.isLoading}
+              placeholder={catalogKeyValue ? '搜索并选择目录条目' : '请先选择归档目录'}
+              notFoundContent={catalogItemsQuery.isLoading ? '加载中…' : '该目录没有条目'}
+              options={catalogItems.map((item) => ({
+                value: item.id,
+                label: `${item.item_no} · ${item.name}`,
+              }))}
+            />
           </Form.Item>
           <Form.Item name="note" label="备注">
             <Input.TextArea rows={2} maxLength={500} showCount placeholder="卷内备注（可选）" />

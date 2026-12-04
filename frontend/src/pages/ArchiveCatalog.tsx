@@ -145,6 +145,16 @@ export function ArchiveCatalogPage() {
     ? Math.round((coverage.covered / coverage.total) * 100)
     : 0;
 
+  const archiveLinkFor = (row: CatalogCoverageItem) => {
+    const params = new URLSearchParams({
+      catalog_item_id: row.catalog_item_id,
+      catalog_code: coverage?.catalog_code ?? '',
+      catalog_version: coverage?.catalog_version ?? '',
+      label: `${row.item_no} · ${row.name}`,
+    });
+    return `/projects/${projectId}/archive?${params.toString()}`;
+  };
+
   const coverageColumns: ColumnsType<CatalogCoverageItem> = [
     { title: '序号', dataIndex: 'item_no', width: 70, align: 'right' },
     {
@@ -173,9 +183,9 @@ export function ArchiveCatalogPage() {
       width: 110,
       render: (_, row) =>
         row.volume_id ? (
-          <Link to={`/projects/${projectId}/archive`}>查看案卷</Link>
+          <Link to={`/projects/${projectId}/archive?volume_id=${row.volume_id}`}>查看案卷</Link>
         ) : (
-          <Link to={`/projects/${projectId}/archive`}>去组卷</Link>
+          <Link to={archiveLinkFor(row)}>去组卷</Link>
         ),
     },
   ];
