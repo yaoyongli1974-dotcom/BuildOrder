@@ -278,12 +278,22 @@ export function FormWorkbenchPage() {
               {sections.map((section) => (
                 <Card key={section.title} size="small" title={section.title}
                   style={{ marginBottom: 12 }}>
-                  {section.fields.map((field) => (
-                    <Form.Item key={field.key} name={field.key} label={field.label}
-                      rules={field.required ? [{ required: true, message: `请填写${field.label}` }] : []}>
-                      <Input placeholder={field.label} />
-                    </Form.Item>
-                  ))}
+                  {section.fields.map((field) => {
+                    const locked = Boolean(data?.dictionary[field.key]);
+                    const origin = editing.instance?.origins?.[field.key];
+                    const extra = locked
+                      ? '来自工程数据字典（只读）'
+                      : origin
+                        ? `来自 ${origin.source_name}${origin.overridden ? ' · 已修改，不再自动覆盖' : ''}`
+                        : undefined;
+                    return (
+                      <Form.Item key={field.key} name={field.key} label={field.label}
+                        extra={extra}
+                        rules={field.required ? [{ required: true, message: `请填写${field.label}` }] : []}>
+                        <Input placeholder={field.label} disabled={locked} />
+                      </Form.Item>
+                    );
+                  })}
                 </Card>
               ))}
             </Form>

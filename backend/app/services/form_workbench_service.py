@@ -17,6 +17,7 @@ from sqlalchemy.orm import Session
 
 from app.core.errors import err
 from app.models.document import Document, DocumentData
+from app.models.form_workbench import FormFieldOrigin
 from app.models.project import Project
 from app.models.structure import StructureNode
 from app.models.template import Template, TemplateVersion
@@ -220,6 +221,23 @@ def _latest_doc(db: Session, project_id: str, template_code: str,
     return db.execute(stmt.order_by(Document.updated_at.desc())).scalars().first()
 
 
+def _origin_rows(db: Session, doc: Document) -> dict[str, FormFieldOrigin]:
+    rows = db.execute(select(FormFieldOrigin).where(
+        FormFieldOrigin.document_id == doc.id)).scalars().all()
+    return {row.field_key: row for row in rows}
+
+
+def _origin_out(rows: dict[str, FormFieldOrigin]) -> dict:
+    return {
+        key: {
+            "source_form_code": row.source_form_code,
+            "source_name": SPEC_BY_CODE.get(row.source_form_code, {}).get("name", ""),
+            "overridden": row.overridden,
+        }
+        for key, row in rows.items()
+    }
+
+
 def _instance(db: Session, doc: Optional[Document]) -> Optional[dict]:
     if doc is None:
         return None
@@ -229,19 +247,22 @@ def _instance(db: Session, doc: Optional[Document]) -> Optional[dict]:
         "id": doc.id, "title": doc.title, "status": doc.status,
         "version": doc.version, "updated_at": doc.updated_at,
         "values": (dd.data if dd else {}) or {},
+        "origins": _origin_out(_origin_rows(db, doc)),
     }
 
 
 def _save_values(db: Session, user: User, request: Optional[Request], project_id: str,
                  node: Optional[StructureNode], spec: dict, values: dict,
-                 status: str = "editing") -> dict:
+                 status: str = "editing", origins: Optional[dict] = None) -> dict:
     ver = _template_version(db, user, spec)
     project = db.get(Project, project_id)
     if not project:
         err(404, "PROJECT_NOT_FOUND", "项目不存在")
     doc = _latest_doc(db, project_id, spec["template_code"], node.id if node else None)
     merged = dict(values)
+    old_origins: dict[str, FormFieldOrigin] = {}
     if doc is not None:
+        old_origins = _origin_rows(db, doc)
         dd = db.execute(select(DocumentData).where(
             DocumentData.document_id == doc.id)).scalar_one_or_none()
         merged = {**((dd.data if dd else {}) or {}), **merged}
@@ -260,6 +281,25 @@ def _save_values(db: Session, user: User, request: Optional[Request], project_id
                            structure_node_id=node.id if node else None),
             request, seed_data=merged,
         )
+
+    # 手工保存：派生字段一旦被改，就标记为人工覆盖，后续生成不再静默冲掉。
+    if origins is None:
+        for key, row in old_origins.items():
+            if key in merged and (str(merged[key]) != (row.source_value or "")):
+                row.source_value = str(merged[key])
+                row.overridden = True
+                db.add(row)
+    else:
+        for key, meta in origins.items():
+            row = old_origins.get(key) or FormFieldOrigin(
+                document_id=doc.id, field_key=key)
+            row.source_form_code = meta["source_form_code"]
+            row.source_document_id = meta.get("source_document_id")
+            row.source_field = meta["source_field"]
+            row.source_value = str(merged.get(key, ""))
+            row.overridden = bool(old_origins.get(key) and old_origins[key].overridden)
+            db.add(row)
+    db.commit()
     return _instance(db, doc) or {}
 
 
@@ -310,8 +350,24 @@ def save_form(db: Session, user: User, request: Request, project_id: str,
     check_project_writable(project, user)
     spec = _spec(form_code)
     node = _node(db, project_id, node_id)
-    values = _dictionary(db, project, node)
-    values.update(_clean(spec, data))
+    cleaned = _clean(spec, data)
+    # 字典里已有值的表头字段只读；空字段允许表内补录并回写工程。
+    values = dict(cleaned)
+    values.update({k: v for k, v in _dictionary(db, project, node).items() if v})
+    info = dict(project.basic_info or {})
+    changed = False
+    for key, field in (("header.axis", "axis"), ("header.unit", "construction_unit"),
+                       ("header.supervision", "supervision_unit")):
+        value = cleaned.get(key, "").strip()
+        if value and not getattr(project, field, ""):
+            setattr(project, field, value)
+            changed = True
+        elif key == "header.axis" and value and not info.get("axis"):
+            info["axis"] = value
+            changed = True
+    if changed:
+        project.basic_info = info
+        db.add(project)
     return {"instance": _save_values(db, user, request, project_id, node, spec,
                                      values, status)}
 
@@ -350,6 +406,22 @@ def generate_form(db: Session, user: User, request: Request, project_id: str,
         err(409, "FORM_NOT_DERIVABLE", "该表没有可自动生成的上游表")
     node = _node(db, project_id, node_id)
     values = _dictionary(db, project, node)
+    target = _latest_doc(db, project_id, spec["template_code"], node.id if node else None)
+    old_origins = _origin_rows(db, target) if target else {}
+    origins: dict = {}
+
+    def take(source_code: str, source_doc: Document, source_values: dict,
+             mapping: dict[str, str]):
+        for dst, src in mapping.items():
+            prev = old_origins.get(dst)
+            if prev and prev.overridden:
+                continue
+            values[dst] = source_values.get(src, "")
+            origins[dst] = {
+                "source_form_code": source_code, "source_document_id": source_doc.id,
+                "source_field": src,
+            }
+
     missing = []
     for code in spec["derive_from"]:
         src_spec = SPEC_BY_CODE[code]
@@ -361,14 +433,14 @@ def generate_form(db: Session, user: User, request: Request, project_id: str,
         dd = db.execute(select(DocumentData).where(
             DocumentData.document_id == doc.id)).scalar_one_or_none()
         source_values = (dd.data if dd else {}) or {}
-        if code == "F-CON-01":
-            values["pour.formwork_check"] = source_values.get("header.doc_no", "")
-        elif code == "F-CON-02":
-            values["pour.rebar_check"] = source_values.get("header.doc_no", "")
-        if code == "F-CON-02" and form_code == "F-CON-03":
-            values.update(_mapped(source_values, DERIVE_MAP["F-CON-03"]))
-        if code == "F-CON-04" and form_code == "F-CON-05":
-            values.update(_mapped(source_values, DERIVE_MAP["F-CON-05"]))
+        if code == "F-CON-01" and form_code == "F-CON-04":
+            take(code, doc, source_values, {"pour.formwork_check": "header.doc_no"})
+        elif code == "F-CON-02" and form_code == "F-CON-04":
+            take(code, doc, source_values, {"pour.rebar_check": "header.doc_no"})
+        elif code == "F-CON-02" and form_code == "F-CON-03":
+            take(code, doc, source_values, DERIVE_MAP["F-CON-03"])
+        elif code == "F-CON-04" and form_code == "F-CON-05":
+            take(code, doc, source_values, DERIVE_MAP["F-CON-05"])
     if missing:
         err(409, "FORM_SOURCE_MISSING", "缺少上游表，不能自动生成",
             {"missing": missing})
@@ -376,7 +448,8 @@ def generate_form(db: Session, user: User, request: Request, project_id: str,
         values.setdefault("hidden.date", date.today().isoformat())
     if form_code == "F-CON-05":
         values.setdefault("lot.date", date.today().isoformat())
-    saved = _save_values(db, user, request, project_id, node, spec, values, "editing")
+    saved = _save_values(db, user, request, project_id, node, spec, values,
+                         "editing", origins)
     source_fields = DERIVE_MAP.get(form_code, {})
     manual = [f["key"] for f in spec["fields"]
               if f["key"] not in source_fields

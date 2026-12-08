@@ -135,3 +135,51 @@ def test_form_chain_can_build_pour_and_lot(client):
     assert v5["lot.volume"] == "120m³"
     assert v5["lot.slump"] == "180mm"
     assert v5["lot.specimen_no"] == "SY-001"
+
+
+def test_derived_field_override_is_sticky(client):
+    token, pid, node = _scenario(client)
+    f02 = {
+        "header.doc_no": "F-CON-02-001", "rebar.grade": "HRB400",
+        "rebar.cover": "25mm", "inspection.result": "合格",
+    }
+    assert client.post(f"{BASE}/projects/{pid}/form-workbench/F-CON-02:save",
+                       json={"structure_node_id": node, "data": f02},
+                       headers=_auth(token)).status_code == 200
+    r = client.post(f"{BASE}/projects/{pid}/form-workbench/F-CON-03:generate",
+                    json={"structure_node_id": node}, headers=_auth(token))
+    assert r.status_code == 200, r.text
+    origins = r.json()["instance"]["origins"]
+    assert origins["hidden.rebar_grade"]["source_form_code"] == "F-CON-02"
+    assert origins["hidden.rebar_grade"]["overridden"] is False
+
+    # 人工把派生字段改成 HRB500，标记为已修改
+    f03_values = r.json()["instance"]["values"] | {"hidden.rebar_grade": "HRB500"}
+    r = client.post(f"{BASE}/projects/{pid}/form-workbench/F-CON-03:save",
+                    json={"structure_node_id": node, "data": f03_values},
+                    headers=_auth(token))
+    assert r.status_code == 200, r.text
+    assert r.json()["instance"]["origins"]["hidden.rebar_grade"]["overridden"] is True
+
+    # 上游改牌号并重新生成：已覆盖字段保留 HRB500，未覆盖字段跟着更新
+    r = client.post(f"{BASE}/projects/{pid}/form-workbench/F-CON-02:save",
+                    json={"structure_node_id": node, "data": f02 | {
+                        "rebar.grade": "HRB500E", "rebar.cover": "30mm"}},
+                    headers=_auth(token))
+    assert r.status_code == 200, r.text
+    r = client.post(f"{BASE}/projects/{pid}/form-workbench/F-CON-03:generate",
+                    json={"structure_node_id": node}, headers=_auth(token))
+    assert r.status_code == 200, r.text
+    v = r.json()["instance"]["values"]
+    assert v["hidden.rebar_grade"] == "HRB500"
+    assert v["hidden.cover"] == "30mm"
+
+
+def test_dictionary_header_is_read_only(client):
+    token, pid, node = _scenario(client)
+    r = client.post(f"{BASE}/projects/{pid}/form-workbench/F-CON-02:save",
+                    json={"structure_node_id": node, "data": {
+                        "header.project": "被篡改的工程名", "rebar.grade": "HRB400"}},
+                    headers=_auth(token))
+    assert r.status_code == 200, r.text
+    assert r.json()["instance"]["values"]["header.project"] == "五表测试工程"

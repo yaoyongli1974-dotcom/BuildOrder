@@ -8,6 +8,12 @@ export interface FormField {
   type: string;
 }
 
+export interface FormOrigin {
+  source_form_code: string;
+  source_name: string;
+  overridden: boolean;
+}
+
 export interface FormInstance {
   id: string;
   title: string;
@@ -15,6 +21,7 @@ export interface FormInstance {
   version: number;
   updated_at: string;
   values: Record<string, string>;
+  origins: Record<string, FormOrigin>;
 }
 
 export interface FormSource {
