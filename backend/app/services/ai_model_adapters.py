@@ -220,9 +220,14 @@ class HttpModelProvider:
     version = "http-model-v1"
 
     def __init__(self) -> None:
-        self.endpoint = (os.getenv("AI_MODEL_ENDPOINT") or "").strip()
-        self.token = (os.getenv("AI_MODEL_TOKEN") or "").strip()
-        self.model = (os.getenv("AI_MODEL_NAME") or "gpt-4o-mini").strip()
+        raw = (settings.AI_MODEL_ENDPOINT or os.getenv("AI_MODEL_ENDPOINT") or "").strip()
+        if raw and not raw.rstrip("/").endswith("/chat/completions"):
+            # 允许管理员直接填 OpenAI 兼容基础地址（例如 http://127.0.0.1:3065/v1）。
+            raw = raw.rstrip("/") + "/chat/completions"
+        self.endpoint = raw
+        self.token = (settings.AI_MODEL_TOKEN or os.getenv("AI_MODEL_TOKEN") or "").strip()
+        self.model = (settings.AI_MODEL_NAME or os.getenv("AI_MODEL_NAME")
+                      or "gpt-4o-mini").strip()
         self._breaker = _CircuitBreaker(
             settings.AI_CIRCUIT_FAILURE_THRESHOLD, settings.AI_CIRCUIT_RESET_SECONDS)
         self._limiter = _RateLimiter(settings.AI_RATE_LIMIT_PER_MINUTE)
@@ -266,11 +271,17 @@ class HttpModelProvider:
                 retry_after = float(exc.headers.get("Retry-After") or 0)
             except (TypeError, ValueError):
                 retry_after = 0.0
+            detail = ""
+            try:
+                detail = exc.read().decode("utf-8", errors="replace")[:500]
+            except Exception:  # noqa: BLE001 - 错误体读取失败不掩盖主错误
+                detail = ""
+            text = f"供应商 HTTP {exc.code}" + (f": {detail}" if detail else "")
             if exc.code in RETRYABLE_STATUS:
                 raise ProviderRetryable(
-                    f"供应商 HTTP {exc.code}", status_code=exc.code,
+                    text, status_code=exc.code,
                     retry_after=retry_after) from exc
-            raise ProviderUnavailable(f"供应商 HTTP {exc.code}") from exc
+            raise ProviderUnavailable(text) from exc
         except (TimeoutError, socket.timeout) as exc:
             raise ProviderUnknown("供应商响应超时，结果未知") from exc
         except urllib.error.URLError as exc:
@@ -341,6 +352,24 @@ class HttpModelProvider:
 
     def suggest(self, context: dict) -> list[dict]:
         return self.call(context).suggestions
+
+    def ping(self) -> dict:
+        """最小连通性测试：不要求模型输出 suggestions，只验证鉴权、地址和模型名。"""
+        if not self.available():
+            raise ProviderUnavailable("AI_MODEL_ENDPOINT 未配置")
+        body = self._post({
+            "model": self.model,
+            "temperature": 0,
+            "max_tokens": 16,
+            "messages": [{"role": "user", "content": "只回复：OK"}],
+        }, idempotency_key="provider-ping")
+        content = ""
+        choices = body.get("choices") if isinstance(body, dict) else None
+        if isinstance(choices, list) and choices:
+            content = str((choices[0].get("message") or {}).get("content") or "")
+        return {"ok": True, "model": self.model, "endpoint": self.endpoint,
+                "content": content[:200],
+                "usage": body.get("usage") if isinstance(body, dict) else None}
 
 
 REGISTRY: dict[str, AiModelProvider] = {
@@ -416,5 +445,7 @@ def providers_info() -> list[dict]:
                 "available": provider.available()}
         if isinstance(provider, HttpModelProvider):
             item["reliability"] = provider.reliability_state()
+            item["endpoint"] = provider.endpoint
+            item["model"] = provider.model
         out.append(item)
     return out

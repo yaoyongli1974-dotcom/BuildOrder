@@ -13,7 +13,7 @@ from app.schemas.ai_governance import (
     ClauseImportIn, ClauseImportReportOut, ClauseOut,
 )
 from app.services import ai_billing_service, ai_service
-from app.services.ai_model_adapters import providers_info
+from app.services.ai_model_adapters import REGISTRY, providers_info
 from app.services.organization_service import check_org_access
 
 router = APIRouter(prefix="/ai", tags=["v1.5 AI 编制"])
@@ -21,8 +21,24 @@ router = APIRouter(prefix="/ai", tags=["v1.5 AI 编制"])
 
 @router.get("/providers", summary="AI 模型适配器状态（不暴露密钥）")
 def list_providers(user=Depends(get_current_user)):
-    return {"providers": providers_info(), "default": "local-rules",
+    from app.core.config import settings
+    return {"providers": providers_info(),
+            "default": settings.AI_MODEL_PROVIDER or "local-rules",
             "note": "未配置模型端点时仅使用本地规则；模型输出必须人工确认。"}
+
+
+@router.post("/providers/test", summary="测试已配置模型连通性（系统管理员）")
+def test_provider(admin=Depends(require_system_admin)):
+    from app.services.ai_model_adapters import ProviderUnavailable
+    provider = REGISTRY.get("http-model")
+    if provider is None or not provider.available():
+        return {"ok": False, "error": "AI_MODEL_ENDPOINT 未配置"}
+    try:
+        return provider.ping()
+    except ProviderUnavailable as exc:
+        return {"ok": False, "error": str(exc)[:300]}
+    except Exception as exc:  # 上游错误原样返回给管理员排查，不暴露密钥
+        return {"ok": False, "error": str(exc)[:300]}
 
 
 @router.get("/usage", response_model=AiUsageOut, summary="AI 调用量与费用统计")

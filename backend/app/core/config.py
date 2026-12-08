@@ -74,6 +74,11 @@ class Settings(BaseSettings):
     SECURITY_HEADERS_ENABLED: bool = True
 
     # v1.5.6 AI 调用可靠性与计费（费用单位：micro-cents，1 分 = 1_000_000 micros）。
+    # OpenAI 兼容模型接入。ENDPOINT 可填基础地址（.../v1）或完整 chat/completions 地址。
+    AI_MODEL_PROVIDER: str = "local-rules"
+    AI_MODEL_ENDPOINT: str = ""
+    AI_MODEL_TOKEN: str = ""
+    AI_MODEL_NAME: str = "gpt-4o-mini"
     AI_MODEL_MAX_ATTEMPTS: int = 3
     AI_RETRY_BASE_SECONDS: float = 0.5
     AI_RETRY_MAX_SECONDS: float = 8.0
