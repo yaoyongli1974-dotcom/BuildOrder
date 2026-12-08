@@ -36,6 +36,7 @@ const QualityCenterPage = lazy(() => import('./pages/QualityCenter').then((m) =>
 const BatchCenterPage = lazy(() => import('./pages/BatchCenter').then((m) => ({ default: m.BatchCenterPage })));
 const CatalogCenterPage = lazy(() => import('./pages/CatalogCenter').then((m) => ({ default: m.CatalogCenterPage })));
 const ArchiveCatalogPage = lazy(() => import('./pages/ArchiveCatalog').then((m) => ({ default: m.ArchiveCatalogPage })));
+const InspectionLotsPage = lazy(() => import('./pages/InspectionLots').then((m) => ({ default: m.InspectionLotsPage })));
 const BillingPage = lazy(() => import('./pages/Billing').then((m) => ({ default: m.BillingPage })));
 const OrdersPage = lazy(() => import('./pages/Orders').then((m) => ({ default: m.OrdersPage })));
 const AnalyticsPage = lazy(() => import('./pages/Analytics').then((m) => ({ default: m.AnalyticsPage })));
@@ -153,6 +154,7 @@ export function AppRoutes() {
           <Route path="organizations" element={<OrganizationsPage />} />
           <Route path="catalogs" element={<CatalogCenterPage />} />
           <Route path="archive-catalog" element={<ArchiveCatalogPage />} />
+          <Route path="inspection-lots" element={<InspectionLotsPage />} />
           <Route path="billing" element={<BillingPage />} />
           <Route path="orders" element={<OrdersPage />} />
           <Route path="admin/analytics" element={<AnalyticsPage />} />

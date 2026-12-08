@@ -49,6 +49,7 @@ const NAV_ITEMS: NavItem[] = [
   { key: 'templates', icon: <BookOutlined />, label: '资料模板', path: '/templates' },
   { key: 'catalogs', icon: <TagsOutlined />, label: '资料目录', path: '/catalogs' },
   { key: 'archive-catalog', icon: <InboxOutlined />, label: '归档目录参考', path: '/archive-catalog' },
+  { key: 'inspection-lots', icon: <ProfileOutlined />, label: '检验批库', path: '/inspection-lots' },
   { key: 'tasks', icon: <ScheduleOutlined />, label: '我的任务', path: '/tasks' },
   { key: 'reviews', icon: <AuditOutlined />, label: '审核待办', path: '/reviews' },
   { key: 'approvals', icon: <AuditOutlined />, label: '资料审核', path: '/approvals' },
@@ -100,6 +101,7 @@ export function AppLayout() {
     if (location.pathname.startsWith('/organizations')) return 'organizations';
     if (location.pathname.startsWith('/catalogs')) return 'catalogs';
     if (location.pathname.startsWith('/archive-catalog')) return 'archive-catalog';
+    if (location.pathname.startsWith('/inspection-lots')) return 'inspection-lots';
     if (location.pathname.startsWith('/tasks')) return 'tasks';
     if (location.pathname.startsWith('/billing')) return 'billing';
     if (location.pathname.startsWith('/orders')) return 'orders';

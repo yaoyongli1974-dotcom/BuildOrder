@@ -47,3 +47,4 @@ from app.models.archive import (  # noqa: F401
     ArchiveItem, ArchiveVolume,
 )
 from app.models.archive_catalog import ArchiveCatalogItem  # noqa: F401
+from app.models.inspection_lot import InspectionLotItem  # noqa: F401
