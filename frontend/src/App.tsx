@@ -13,6 +13,7 @@ import StandardsPage from './pages/Standards';
 const LoginPage = lazy(() => import('./pages/Login').then((m) => ({ default: m.LoginPage })));
 const RegisterPage = lazy(() => import('./pages/Register').then((m) => ({ default: m.RegisterPage })));
 const DashboardPage = lazy(() => import('./pages/Dashboard').then((m) => ({ default: m.DashboardPage })));
+const FormWorkbenchPage = lazy(() => import('./pages/FormWorkbench').then((m) => ({ default: m.FormWorkbenchPage })));
 const ProjectListPage = lazy(() => import('./pages/ProjectList').then((m) => ({ default: m.ProjectListPage })));
 const ProjectFormPage = lazy(() => import('./pages/ProjectForm').then((m) => ({ default: m.ProjectFormPage })));
 const ProjectDetailPage = lazy(() => import('./pages/ProjectDetail').then((m) => ({ default: m.ProjectDetailPage })));
@@ -118,6 +119,7 @@ export function AppRoutes() {
       <Route element={<ProtectedRoute />}>
         <Route element={<AppLayout />}>
           <Route index element={<DashboardPage />} />
+          <Route path="form-workbench" element={<FormWorkbenchPage />} />
           <Route path="projects" element={<ProjectListPage />} />
           <Route path="projects/new" element={<ProjectFormPage />} />
           <Route path="projects/:id/edit" element={<ProjectFormPage />} />

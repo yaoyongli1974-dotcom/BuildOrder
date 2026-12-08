@@ -187,7 +187,8 @@ def _ensure_category(db: Session, project_id: str, category_id: Optional[str]):
 
 
 def create_document(db: Session, user, project: Project, data: DocumentCreate,
-                    request=None, autofill_extra: Optional[dict] = None) -> tuple[Document, DocumentData]:
+                    request=None, autofill_extra: Optional[dict] = None,
+                    seed_data: Optional[dict] = None) -> tuple[Document, DocumentData]:
     check_project_writable(project, user)
     from app.services.billing_service import check_feature
     check_feature(db, user, "max_documents", amount=1, project_id=project.id)
@@ -222,6 +223,8 @@ def create_document(db: Session, user, project: Project, data: DocumentCreate,
     db.add(doc)
     db.flush()
     initial_data = _initial_data(ver, computed)
+    if seed_data:
+        initial_data.update(seed_data)
     formulas, formula_results, formula_errors = compute_formula_state(ver, initial_data, {})
     lay = resolve_layout(ver.table_layout, initial_data)
     from app.services.formula_graph import canonical_json as _canonical

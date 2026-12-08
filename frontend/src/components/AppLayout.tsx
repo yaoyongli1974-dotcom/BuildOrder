@@ -10,6 +10,7 @@ import {
   CreditCardOutlined,
   DatabaseOutlined,
   FileTextOutlined,
+  FormOutlined,
   InboxOutlined,
   LogoutOutlined,
   MenuFoldOutlined,
@@ -43,6 +44,7 @@ interface NavItem {
 
 const NAV_ITEMS: NavItem[] = [
   { key: 'dashboard', icon: <AppstoreOutlined />, label: '工作台', path: '/' },
+  { key: 'form-workbench', icon: <FormOutlined />, label: '资料员模式', path: '/form-workbench' },
   { key: 'projects', icon: <DatabaseOutlined />, label: '工程项目', path: '/projects' },
   { key: 'portfolio', icon: <ApartmentOutlined />, label: '多项目视图', path: '/portfolio' },
   { key: 'standards', icon: <SafetyCertificateOutlined />, label: '标准规范', path: '/standards' },
@@ -92,6 +94,7 @@ export function AppLayout() {
       const sub = parts[3] || 'detail';
       return `project:${sub}`;
     }
+    if (location.pathname.startsWith('/form-workbench')) return 'form-workbench';
     if (location.pathname.startsWith('/projects')) return 'projects';
     if (location.pathname.startsWith('/portfolio')) return 'portfolio';
     if (location.pathname.startsWith('/standards')) return 'standards';
