@@ -70,8 +70,20 @@ export interface Reconciliation {
   orders_by_status: Record<string, number>;
   payments_by_status: Record<string, number>;
   refunds_by_status: Record<string, number>;
-  totals: Record<string, number>;
-  inconsistent: Array<Record<string, unknown>>;
+  paid_cents: number;
+  refunded_cents: number;
+  net_cents: number;
+  ledger_paid_cents: number;
+  ledger_refunded_cents: number;
+  paid_ledger_mismatch: boolean;
+  refund_ledger_mismatch: boolean;
+  paid_orders_without_payment: string[];
+  succeeded_payments_without_ledger: string[];
+  succeeded_refunds_without_ledger: string[];
+  over_refunded_payments: string[];
+  unknown_refunds: string[];
+  ai_settled_cost_micros: number;
+  consistent: boolean;
 }
 
 export const commerceApi = {

@@ -141,6 +141,16 @@ export function OrdersPage() {
     () => Object.fromEntries((plans.data || []).map((p) => [p.code, p.name])),
     [plans.data],
   );
+  const orderTotalCents = (orders.data || []).reduce((sum, o) => sum + o.total_cents, 0);
+  const reconcileIssues = reconcile.data
+    ? (reconcile.data.paid_ledger_mismatch ? 1 : 0)
+      + (reconcile.data.refund_ledger_mismatch ? 1 : 0)
+      + reconcile.data.paid_orders_without_payment.length
+      + reconcile.data.succeeded_payments_without_ledger.length
+      + reconcile.data.succeeded_refunds_without_ledger.length
+      + reconcile.data.over_refunded_payments.length
+      + reconcile.data.unknown_refunds.length
+    : 0;
 
   const orderColumns = [
     { title: '订单号', dataIndex: 'order_no', width: 210, render: (v: string) => <Text copyable>{v}</Text> },
@@ -243,17 +253,18 @@ export function OrdersPage() {
                   {reconcile.data ? (
                     <>
                       <Space size={32} wrap>
-                        <Statistic title="订单总额（分）" value={reconcile.data.totals.order_total_cents ?? 0} prefix={<DollarOutlined />} />
-                        <Statistic title="已支付（分）" value={reconcile.data.totals.paid_cents ?? 0} />
-                        <Statistic title="已退款（分）" value={reconcile.data.totals.refunded_cents ?? 0} />
-                        <Statistic title="不一致记录" value={reconcile.data.inconsistent.length}
-                          valueStyle={{ color: reconcile.data.inconsistent.length ? '#cf1322' : '#3f8600' }} />
+                        <Statistic title="订单总额（分）" value={orderTotalCents} prefix={<DollarOutlined />} />
+                        <Statistic title="已支付（分）" value={reconcile.data.paid_cents} />
+                        <Statistic title="已退款（分）" value={reconcile.data.refunded_cents} />
+                        <Statistic title="净额（分）" value={reconcile.data.net_cents} />
+                        <Statistic title="不一致记录" value={reconcileIssues}
+                          valueStyle={{ color: reconcileIssues ? '#cf1322' : '#3f8600' }} />
                       </Space>
                       <Paragraph type="secondary" style={{ marginTop: 12, marginBottom: 0 }}>
                         订单状态：{JSON.stringify(reconcile.data.orders_by_status)} · 支付状态：{JSON.stringify(reconcile.data.payments_by_status)}
                         {' '}· 退款状态：{JSON.stringify(reconcile.data.refunds_by_status)}
                       </Paragraph>
-                      {reconcile.data.inconsistent.length > 0 && (
+                      {!reconcile.data.consistent && (
                         <Alert type="error" showIcon style={{ marginTop: 12 }}
                           message="发现订单/支付/退款金额或状态不一致，请人工核查" />
                       )}
