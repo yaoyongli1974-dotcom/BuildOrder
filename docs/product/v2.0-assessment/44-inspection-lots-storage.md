@@ -94,7 +94,7 @@ GET /api/v1/inspection-lots?standard_code=&standard_version=&lot_name=&category=
 
 ## 44.7 未完成
 
-1. 其余 6 部验收规范（GB50202、GB50207、GB50208、GB50209、GB50303、GB50411）尚未结构化；
+1. GB50202-2018 已完成 77 份 CSV / 944 行结构化并实测入库，见 doc 46；其余 5 部（GB50207、GB50208、GB50209、GB50303、GB50411）尚未结构化；
 2. 本表尚未与资料计划、资料模板或现场验收记录建立外键；
 3. 前端未提供导入界面，导入仍走 CLI/管理员 API；
 4. `verification` 目前只接受 `visual_verified_300dpi`，未校对数据不能入库。
