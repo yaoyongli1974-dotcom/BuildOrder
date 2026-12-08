@@ -48,7 +48,7 @@ POST /api/v1/projects/{project_id}/form-workbench/{form_code}:generate
 
 ### 派生来源与「已修改」标记
 
-新增表 `form_field_origins`（迁移 `c1d2e3f4a5b6`），一行记录一个派生字段来自哪张上游表、哪个字段、当时的值。效果：
+新增表 `form_field_origins`（迁移 `c1d2e3f4a5b6`，head），一行记录一个派生字段来自哪张上游表、哪个字段、当时的值。效果：
 
 - 打开表时，派生字段显示「来自 F-CON-02」；
 - 人工修改派生字段后，标记 `overridden=true`，再生成时**不再覆盖**该字段，界面显示「已修改，不再自动覆盖」；
@@ -88,6 +88,6 @@ pytest tests/test_v21_form_workbench.py tests/test_layout_engine.py -q
 
 1. 用真实陕西官方表格替换 5 张原型表；
 2. 用真实陕西表格替换后，在页面完整走一遍 F-CON-01/02 → F-CON-04 → F-CON-05；
-3. 增加「已修改」标记：派生字段被手改后，上游变化不再覆盖；
+3. 「已修改」标记已完成；下一步做同字段跨表一致性校验（例如 F-CON-02 与 F-CON-03 的钢筋牌号冲突提示）；
 4. 做 20–30 张高频表的表格库与选表向导；
 5. 再评估 Word/Excel 导出和第二批地区。
