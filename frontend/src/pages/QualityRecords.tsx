@@ -18,6 +18,7 @@ import {
   type TestRecord,
 } from '../api/qualityRecords';
 import { documentsApi, structuresApi } from '../api/documents';
+import { inspectionLotsApi, type InspectionLotLot } from '../api/inspectionLots';
 import { getErrorMessage } from '../api/client';
 import { ErrorState, PageHeader, ProjectTabs } from '../components';
 import { formatDate, flattenTree, structureOptions } from '../utils/format';
@@ -75,6 +76,7 @@ interface BatchFormValues {
   inspection_date?: Dayjs | null;
   remark?: string;
   source_document_id?: string | null;
+  inspection_lot_item_id?: string | null;
 }
 
 function InspectionBatchTab({ projectId, nodeOptions, nodeName, documentOptions, onChanged }: TabProps) {
@@ -82,6 +84,7 @@ function InspectionBatchTab({ projectId, nodeOptions, nodeName, documentOptions,
   const [conclusion, setConclusion] = useState<string | undefined>();
   const [editing, setEditing] = useState<InspectionBatch | 'new' | null>(null);
   const [concluding, setConcluding] = useState<InspectionBatch | null>(null);
+  const [lotStandard, setLotStandard] = useState('');
   const [form] = Form.useForm<BatchFormValues>();
   const [concludeForm] = Form.useForm<{ conclusion: 'pass' | 'fail'; remark?: string }>();
 
@@ -94,6 +97,27 @@ function InspectionBatchTab({ projectId, nodeOptions, nodeName, documentOptions,
     enabled: !!projectId,
   });
 
+  const lotStandards = useQuery({
+    queryKey: ['inspection-lot-standards'],
+    queryFn: () => inspectionLotsApi.listStandards(),
+  });
+  const standardKey = (s: { standard_code: string; standard_version: string }) =>
+    `${s.standard_code}@@${s.standard_version}`;
+  const selectedLotStandard = useMemo(
+    () => (lotStandards.data || []).find((s) => standardKey(s) === lotStandard),
+    [lotStandards.data, lotStandard],
+  );
+  const lotOptions = useQuery({
+    queryKey: ['inspection-lot-lots', lotStandard],
+    queryFn: () => inspectionLotsApi.listLots(
+      selectedLotStandard?.standard_code || '',
+      selectedLotStandard?.standard_version || '',
+    ),
+    enabled: Boolean(selectedLotStandard),
+  });
+  const lotLabel = (lot: InspectionLotLot) =>
+    `${lot.lot_name} · ${lot.division}/${lot.subdivision}/${lot.item_work}`;
+
   const save = useMutation({
     mutationFn: (values: BatchFormValues) => {
       const payload = {
@@ -105,6 +129,7 @@ function InspectionBatchTab({ projectId, nodeOptions, nodeName, documentOptions,
         inspection_date: dateValue(values.inspection_date),
         remark: values.remark ?? '',
         source_document_id: values.source_document_id || null,
+        inspection_lot_item_id: values.inspection_lot_item_id || null,
       };
       return editing && editing !== 'new'
         ? qualityRecordsApi.batches.update(projectId, editing.id, payload)
@@ -153,6 +178,7 @@ function InspectionBatchTab({ projectId, nodeOptions, nodeName, documentOptions,
       inspection_date: toDayjs(record.inspection_date),
       remark: record.remark,
       source_document_id: record.source_document_id,
+      inspection_lot_item_id: record.inspection_lot_item_id,
     });
   };
 
@@ -187,6 +213,10 @@ function InspectionBatchTab({ projectId, nodeOptions, nodeName, documentOptions,
         columns={[
           { title: '批次号', dataIndex: 'batch_no', width: 120 },
           { title: '子项编码', dataIndex: 'subitem_code', width: 140, render: (v: string) => v || '—' },
+          {
+            title: '检验批库', dataIndex: 'inspection_lot_item_id', width: 110,
+            render: (v: string | null) => (v ? <Tag color="blue">已挂接</Tag> : '—'),
+          },
           { title: '施工部位', dataIndex: 'structure_node_id', width: 140, render: (v: string) => nodeName[v] || v || '—' },
           {
             title: '数量', dataIndex: 'quantity', width: 100,
@@ -253,6 +283,29 @@ function InspectionBatchTab({ projectId, nodeOptions, nodeName, documentOptions,
           </Space>
           <Form.Item name="source_document_id" label="来源资料（可选）">
             <Select allowClear showSearch optionFilterProp="label" options={documentOptions} placeholder="关联本项目资料" />
+          </Form.Item>
+          <Form.Item label="检验批库条目（可选）">
+            <Select
+              allowClear showSearch optionFilterProp="label"
+              value={lotStandard || undefined}
+              onChange={(value) => setLotStandard(value || '')}
+              options={(lotStandards.data || []).map((item) => ({
+                value: standardKey(item),
+                label: `${item.standard_code} ${item.standard_version} · ${item.lots} 个检验批`,
+              }))}
+              placeholder="先选标准"
+              style={{ marginBottom: 8 }}
+            />
+            <Form.Item name="inspection_lot_item_id" noStyle>
+              <Select
+                allowClear showSearch optionFilterProp="label"
+                options={(lotOptions.data || []).map((lot) => ({
+                  value: lot.lot_id, label: lotLabel(lot),
+                }))}
+                placeholder="选择检验批库中的检验批"
+                disabled={!selectedLotStandard}
+              />
+            </Form.Item>
           </Form.Item>
           <Form.Item name="remark" label="备注">
             <Input.TextArea rows={2} maxLength={1000} />

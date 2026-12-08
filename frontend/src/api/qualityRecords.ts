@@ -19,6 +19,7 @@ export interface InspectionBatch {
   conclusion_by: string | null;
   concluded_at: string | null;
   source_document_id: string | null;
+  inspection_lot_item_id: string | null;
   remark: string;
   created_at: string;
 }
@@ -32,6 +33,7 @@ export interface InspectionBatchInput {
   inspection_date?: string | null;
   remark?: string;
   source_document_id?: string | null;
+  inspection_lot_item_id?: string | null;
 }
 
 export type InspectionBatchPatch = Partial<InspectionBatchInput>;
@@ -245,12 +247,39 @@ const qs = (params: Record<string, unknown>) => {
   return s ? `?${s}` : '';
 };
 
+export interface InspectionLotCoverageItem {
+  lot_id: string;
+  lot_name: string;
+  division: string;
+  subdivision: string;
+  item_work: string;
+  total: number;
+  batch_id: string | null;
+  batch_no: string | null;
+  conclusion: string | null;
+}
+
+export interface InspectionLotCoverage {
+  standard_code: string;
+  standard_version: string;
+  total: number;
+  covered: number;
+  missing: number;
+  items: InspectionLotCoverageItem[];
+}
+
 export const qualityRecordsApi = {
   batches: {
     list: (
       projectId: string,
       params: { conclusion?: string; node_id?: string; keyword?: string } = {},
     ) => request<InspectionBatch[]>(`/projects/${projectId}/inspection-batches${qs(params)}`),
+    coverage: (projectId: string, standardCode: string, standardVersion: string = '') =>
+      request<InspectionLotCoverage>(
+        `/projects/${projectId}/inspection-lot-coverage${qs({
+          standard_code: standardCode, standard_version: standardVersion,
+        })}`,
+      ),
     create: (projectId: string, body: InspectionBatchInput) =>
       request<InspectionBatch>(`/projects/${projectId}/inspection-batches`, { method: 'POST', body }),
     update: (projectId: string, batchId: string, body: InspectionBatchPatch) =>

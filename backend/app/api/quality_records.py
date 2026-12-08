@@ -9,7 +9,8 @@ from app.core.deps import get_current_user
 from app.schemas.common import MessageOut
 from app.schemas.quality_record import (
     AcceptanceIn, AcceptanceOut, InspectionBatchIn, InspectionBatchOut, InspectionBatchPatch,
-    InspectionConcludeIn, MaterialIn, MaterialOut, MaterialPatch, TestIn, TestOut, TestPatch,
+    InspectionConcludeIn, InspectionLotCoverageOut, MaterialIn, MaterialOut, MaterialPatch,
+    TestIn, TestOut, TestPatch,
 )
 from app.services import quality_record_service
 
@@ -24,6 +25,14 @@ def list_batches(project_id: str, conclusion: str = "", node_id: str = "", keywo
     return quality_record_service.list_batches(
         db, user, project_id, conclusion=conclusion or None,
         node_id=node_id or None, keyword=keyword)
+
+
+@router.get("/projects/{project_id}/inspection-lot-coverage",
+            response_model=InspectionLotCoverageOut,
+            summary="检验批库对照：本项目已建检验批与缺项")
+def inspection_lot_coverage(project_id: str, standard_code: str, standard_version: str = "",
+                            db: Session = Depends(get_db), user=Depends(get_current_user)):
+    return quality_record_service.coverage(db, user, project_id, standard_code, standard_version)
 
 
 @router.post("/projects/{project_id}/inspection-batches", response_model=InspectionBatchOut,

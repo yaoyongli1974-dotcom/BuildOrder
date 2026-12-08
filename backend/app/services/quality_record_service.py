@@ -9,6 +9,7 @@ from app.core.audit import record_audit
 from app.core.base import utcnow
 from app.core.errors import err
 from app.models.document import Document
+from app.models.inspection_lot import InspectionLotItem
 from app.models.project import Project
 from app.models.quality import (
     ACCEPTANCE_CONCLUSIONS, ACCEPTANCE_TYPES, INSPECTION_CONCLUSIONS,
@@ -18,6 +19,16 @@ from app.models.quality import (
 from app.models.structure import StructureNode
 from app.services.permission import check_project_access, check_project_writable
 
+
+
+def _check_lot_item(db: Session, lot_item_id: Optional[str]) -> Optional[InspectionLotItem]:
+    """检验批库条目不存在时拒绝挂接；空值表示不挂接。"""
+    if not lot_item_id:
+        return None
+    row = db.get(InspectionLotItem, lot_item_id)
+    if row is None:
+        err(404, "INSPECTION_LOT_ITEM_NOT_FOUND", "检验批库条目不存在")
+    return row
 
 def _project(db: Session, user, project_id: str, role: str = "viewer") -> Project:
     project = check_project_access(db, user, project_id, role)
@@ -87,6 +98,7 @@ def create_batch(db: Session, user, request: Request, project_id: str, payload) 
     _writable(db, user, project_id)
     _check_node(db, project_id, payload.structure_node_id)
     _check_document(db, project_id, payload.source_document_id)
+    lot_item = _check_lot_item(db, getattr(payload, "inspection_lot_item_id", None))
     batch_no = (payload.batch_no or "").strip() or _next_batch_no(db, project_id)
     exists = db.execute(
         select(InspectionBatch.id).where(
@@ -104,6 +116,7 @@ def create_batch(db: Session, user, request: Request, project_id: str, payload) 
         unit=payload.unit,
         inspection_date=payload.inspection_date,
         source_document_id=payload.source_document_id,
+        inspection_lot_item_id=lot_item.id if lot_item else None,
         remark=payload.remark,
         created_by=user.id,
     )
@@ -125,6 +138,9 @@ def update_batch(db: Session, user, request: Request, project_id: str, batch_id:
         _check_node(db, project_id, data["structure_node_id"])
     if "source_document_id" in data:
         _check_document(db, project_id, data["source_document_id"])
+    if "inspection_lot_item_id" in data:
+        lot_item = _check_lot_item(db, data["inspection_lot_item_id"])
+        data["inspection_lot_item_id"] = lot_item.id if lot_item else None
     if "batch_no" in data:
         batch_no = (data["batch_no"] or "").strip()
         if batch_no and batch_no != row.batch_no:
@@ -388,3 +404,62 @@ def summary(db: Session, user, project_id: str) -> dict:
         "tests": {"total": len(tests), "by_result": _count(tests, "result")},
         "acceptances": {"total": len(acceptances), "by_type": _count(acceptances, "acceptance_type")},
     }
+
+def coverage(db: Session, user, project_id: str, standard_code: str,
+             standard_version: str = "") -> dict:
+    """按检验批库统计本项目已建检验批的覆盖与缺项。
+
+    同一检验批条目可对应多批（不同部位/不同日期），在「是否已有检验批」
+    这个问题上只算覆盖一次，避免虚增完成度。
+    """
+    _project(db, user, project_id)
+    rows = list(db.execute(
+        select(InspectionLotItem).where(
+            InspectionLotItem.standard_code == standard_code,
+            InspectionLotItem.standard_version == standard_version,
+        ).order_by(InspectionLotItem.lot_name, InspectionLotItem.row_no)
+    ).scalars().all())
+    groups: dict[str, dict] = {}
+    item_to_lot: dict[str, str] = {}
+    for row in rows:
+        item_to_lot[row.id] = row.lot_id
+        group = groups.setdefault(row.lot_id, {
+            "lot_id": row.lot_id, "lot_name": row.lot_name,
+            "division": row.division, "subdivision": row.subdivision,
+            "item_work": row.item_work, "total": 0,
+        })
+        group["total"] += 1
+
+    batches = list(db.execute(
+        select(InspectionBatch).where(
+            InspectionBatch.project_id == project_id,
+            InspectionBatch.inspection_lot_item_id.isnot(None),
+        )
+    ).scalars().all())
+    by_lot: dict[str, InspectionBatch] = {}
+    for batch in batches:
+        lot_id = item_to_lot.get(batch.inspection_lot_item_id or "")
+        if lot_id:
+            by_lot.setdefault(lot_id, batch)
+
+    items = []
+    missing = 0
+    for lot_id, group in groups.items():
+        batch = by_lot.get(lot_id)
+        if batch is None:
+            missing += 1
+        items.append({
+            **group,
+            "batch_id": batch.id if batch else None,
+            "batch_no": batch.batch_no if batch else None,
+            "conclusion": batch.conclusion if batch else None,
+        })
+    return {
+        "standard_code": standard_code,
+        "standard_version": standard_version,
+        "total": len(groups),
+        "covered": len(groups) - missing,
+        "missing": missing,
+        "items": items,
+    }
+

@@ -22,6 +22,7 @@ class InspectionBatchIn(BaseModel):
     inspection_date: Optional[date] = None
     remark: str = Field(default="", max_length=1000)
     source_document_id: Optional[str] = None
+    inspection_lot_item_id: Optional[str] = None
 
 
 class InspectionBatchPatch(BaseModel):
@@ -33,6 +34,7 @@ class InspectionBatchPatch(BaseModel):
     inspection_date: Optional[date] = None
     remark: Optional[str] = Field(default=None, max_length=1000)
     source_document_id: Optional[str] = None
+    inspection_lot_item_id: Optional[str] = None
 
 
 class InspectionConcludeIn(BaseModel):
@@ -53,8 +55,30 @@ class InspectionBatchOut(ORMModel):
     conclusion_by: Optional[str]
     concluded_at: Optional[datetime]
     source_document_id: Optional[str]
+    inspection_lot_item_id: Optional[str] = None
     remark: str
     created_at: datetime
+
+
+class InspectionLotCoverageItemOut(BaseModel):
+    lot_id: str
+    lot_name: str
+    division: str
+    subdivision: str
+    item_work: str
+    total: int
+    batch_id: Optional[str] = None
+    batch_no: Optional[str] = None
+    conclusion: Optional[str] = None
+
+
+class InspectionLotCoverageOut(BaseModel):
+    standard_code: str
+    standard_version: str
+    total: int
+    covered: int
+    missing: int
+    items: list[InspectionLotCoverageItemOut]
 
 
 class MaterialIn(BaseModel):

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
-import { Button, Input, Select, Space, Statistic, Table, Tag, Typography } from 'antd';
+import { Alert, Button, Input, Progress, Select, Space, Statistic, Table, Tag, Typography } from 'antd';
 import type { ColumnsType } from 'antd/es/table';
 import { ReloadOutlined } from '@ant-design/icons';
 import {
@@ -8,6 +8,8 @@ import {
   type InspectionCategory,
   type InspectionLotItem,
 } from '../api/inspectionLots';
+import { projectsApi } from '../api/projects';
+import { qualityRecordsApi, type InspectionLotCoverageItem } from '../api/qualityRecords';
 import { PageHeader, SectionCard } from '../components';
 
 const { Text } = Typography;
@@ -25,6 +27,7 @@ export function InspectionLotsPage() {
   const [category, setCategory] = useState('');
   const [keyword, setKeyword] = useState('');
   const [page, setPage] = useState(0);
+  const [projectId, setProjectId] = useState('');
 
   const standardsQuery = useQuery({
     queryKey: ['inspection-lots', 'standards'],
@@ -50,6 +53,22 @@ export function InspectionLotsPage() {
     enabled: Boolean(selected),
   });
   const lots = useMemo(() => lotsQuery.data ?? [], [lotsQuery.data]);
+
+  const projectsQuery = useQuery({
+    queryKey: ['inspection-lots', 'projects'],
+    queryFn: () => projectsApi.list({ page_size: 100 }),
+  });
+
+  const coverageQuery = useQuery({
+    queryKey: [
+      'inspection-lots', 'coverage', projectId,
+      selected?.standard_code, selected?.standard_version,
+    ],
+    queryFn: () => qualityRecordsApi.batches.coverage(
+      projectId, selected!.standard_code, selected!.standard_version,
+    ),
+    enabled: Boolean(projectId && selected),
+  });
 
   const itemsQuery = useQuery({
     queryKey: [
@@ -81,6 +100,22 @@ export function InspectionLotsPage() {
   const totalRows = standards.reduce((sum, row) => sum + row.total, 0);
 
   const resetPage = () => setPage(0);
+
+  const coverageColumns: ColumnsType<InspectionLotCoverageItem> = [
+    { title: '检验批', dataIndex: 'lot_name', width: 180 },
+    { title: '分项工程', dataIndex: 'item_work', width: 160 },
+    {
+      title: '检查项目数', dataIndex: 'total', width: 110,
+      render: (value: number) => `${value} 条`,
+    },
+    {
+      title: '状态', width: 120,
+      render: (_: unknown, row) => (row.batch_id
+        ? <Tag color="green">已建检验批</Tag>
+        : <Tag color="red">缺检验批</Tag>),
+    },
+    { title: '批次号', dataIndex: 'batch_no', width: 120, render: (v: string | null) => v || '—' },
+  ];
 
   const columns: ColumnsType<InspectionLotItem> = [
     {
@@ -231,6 +266,54 @@ export function InspectionLotsPage() {
             onChange: (next) => setPage(next - 1),
           }}
         />
+      </SectionCard>
+
+      <SectionCard title="项目检验批对照">
+        <Space wrap style={{ marginBottom: 16 }}>
+          <Select
+            style={{ width: 280 }}
+            showSearch
+            allowClear
+            optionFilterProp="label"
+            placeholder="选择要对照的项目"
+            value={projectId || undefined}
+            onChange={(value) => setProjectId(value || '')}
+            options={(projectsQuery.data?.items || []).map((p) => ({
+              value: p.id, label: `${p.name}（${p.code}）`,
+            }))}
+          />
+        </Space>
+        {projectId && coverageQuery.data ? (
+          <>
+            <Alert
+              type="info"
+              showIcon
+              style={{ marginBottom: 16 }}
+              message="覆盖率按检验批目录统计；同一检验批建多批只算覆盖一次，不按检查项目行数计算。"
+            />
+            <Space size={48} wrap style={{ marginBottom: 16 }}>
+              <Statistic title="应建检验批" value={coverageQuery.data.total} />
+              <Statistic title="已建" value={coverageQuery.data.covered} />
+              <Statistic title="缺项" value={coverageQuery.data.missing} valueStyle={{ color: '#cf1322' }} />
+            </Space>
+            <Progress
+              percent={coverageQuery.data.total > 0
+                ? Math.round(coverageQuery.data.covered / coverageQuery.data.total * 100)
+                : 0}
+              style={{ maxWidth: 420, marginBottom: 16 }}
+            />
+            <Table<InspectionLotCoverageItem>
+              rowKey="lot_id"
+              size="small"
+              columns={coverageColumns}
+              dataSource={coverageQuery.data.items}
+              pagination={{ pageSize: 20, hideOnSinglePage: true }}
+              scroll={{ x: 700 }}
+            />
+          </>
+        ) : (
+          <Text type="secondary">选择项目后显示该标准的检验批覆盖情况。</Text>
+        )}
       </SectionCard>
     </div>
   );

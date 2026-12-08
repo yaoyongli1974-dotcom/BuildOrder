@@ -36,6 +36,7 @@ class InspectionBatch(UUIDPkMixin, TimestampMixin, Base):
         UniqueConstraint("project_id", "batch_no", name="uq_batch_no"),
         Index("ix_batch_project_node", "project_id", "structure_node_id"),
         Index("ix_batch_project_date", "project_id", "inspection_date"),
+        Index("ix_batch_inspection_lot", "inspection_lot_item_id"),
     )
 
     project_id: Mapped[str] = mapped_column(
@@ -53,6 +54,8 @@ class InspectionBatch(UUIDPkMixin, TimestampMixin, Base):
     concluded_at: Mapped[Optional[str]] = mapped_column(DateTime, nullable=True)
     source_document_id: Mapped[Optional[str]] = mapped_column(
         String(36), ForeignKey("documents.id", ondelete="SET NULL"), nullable=True)
+    inspection_lot_item_id: Mapped[Optional[str]] = mapped_column(
+        String(36), ForeignKey("inspection_lot_items.id", ondelete="SET NULL"), nullable=True)
     remark: Mapped[str] = mapped_column(String(1000), default="")
     created_by: Mapped[Optional[str]] = mapped_column(String(36), nullable=True)
 
