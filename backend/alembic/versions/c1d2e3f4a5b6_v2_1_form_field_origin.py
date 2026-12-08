@@ -32,11 +32,10 @@ def upgrade() -> None:
         sa.UniqueConstraint("document_id", "field_key", name="uq_form_origin_document_field"),
     )
     op.create_index("ix_form_field_origins_document_id", "form_field_origins", ["document_id"])
-    op.create_index("ix_form_field_origins_source_document_id", "form_field_origins",
-                    ["source_document_id"])
+    op.create_index("ix_form_field_origins_created_at", "form_field_origins", ["created_at"])
 
 
 def downgrade() -> None:
-    op.drop_index("ix_form_field_origins_source_document_id", table_name="form_field_origins")
+    op.drop_index("ix_form_field_origins_created_at", table_name="form_field_origins")
     op.drop_index("ix_form_field_origins_document_id", table_name="form_field_origins")
     op.drop_table("form_field_origins")
