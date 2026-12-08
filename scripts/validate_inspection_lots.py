@@ -27,7 +27,9 @@ REQUIRED = [
 ]
 # 子行（偏差表的行）以 allowed_deviation 表达验收标准，quality_standard 留空，
 # 不把上级条文复制下来当成子行自己的标准。
-CATEGORIES = {"主控项目", "一般项目"}
+# GB50203 第4章「砌筑砂浆」原文没有主控/一般项目的分节标题，
+# 不能替它编一个；允许「未分类」并在 note 里说明出处。
+CATEGORIES = {"主控项目", "一般项目", "未分类"}
 VERIFICATIONS = {"visual_verified_300dpi"}
 CLAUSE_RE = re.compile(r"^\d+(?:\.\d+)+$")
 
